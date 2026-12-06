@@ -22,7 +22,8 @@ function decide(ev, extraEnv) {
   return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : null;
 }
 
-const MAX_CONCURRENT_GUARDS = availableParallelism();
+const MAX_CONCURRENT_GUARDS = Math.max(2, Math.floor(availableParallelism() / 2));
+const GUARD_TIMEOUT_MS = 15_000;
 let runningGuards = 0;
 const queuedGuards = [];
 
@@ -42,23 +43,40 @@ function releaseGuardSlot() {
 
 async function decideAsync(ev, extraEnv) {
   await acquireGuardSlot();
+  const input = JSON.stringify(ev);
+  const row = input.length > 300 ? `${input.slice(0, 300)}...` : input;
   try {
     const out = await new Promise((resolveOut, reject) => {
       const child = spawn(process.execPath, [GUARD], {
         env: { ...process.env, ...(extraEnv || {}) },
         stdio: ["pipe", "pipe", "inherit"],
       });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`guard hung for ${GUARD_TIMEOUT_MS} ms on ${row}`));
+      }, GUARD_TIMEOUT_MS);
       let stdout = "";
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => { stdout += chunk; });
-      child.on("error", reject);
-      child.on("close", (code) => (code === 0 ? resolveOut(stdout.trim()) : reject(new Error(`guard exited ${code}`))));
-      child.stdin.end(JSON.stringify(ev));
+      child.stdin.on("error", () => {});
+      child.on("error", (err) => { clearTimeout(timer); reject(err); });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolveOut(stdout.trim());
+        else reject(new Error(`guard exited ${code} on ${row}`));
+      });
+      child.stdin.end(input);
     });
     return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : null;
   } finally {
     releaseGuardSlot();
   }
+}
+
+async function settleAll(promises) {
+  const results = await Promise.allSettled(promises);
+  const failures = results.filter((r) => r.status === "rejected").map((r) => r.reason?.message ?? String(r.reason));
+  if (failures.length) throw new Error(`${failures.length} of ${results.length} rows failed:\n${failures.join("\n")}`);
 }
 
 function reasonOf(ev, extraEnv) {
@@ -122,13 +140,13 @@ const TOOL_PATHS = [
 ];
 
 function assertOnEveryToolPath(command, expected, paths = TOOL_PATHS) {
-  return Promise.all(paths.map(async ([path, event]) => {
+  return settleAll(paths.map(async ([path, event]) => {
     assert.equal(await decideAsync(event(command)), expected, `${path}: ${command}`);
   }));
 }
 
 async function assertOnEveryToolPathFor(commands, expected, paths) {
-  await Promise.all(commands.map((command) => assertOnEveryToolPath(command, expected, paths)));
+  await settleAll(commands.map((command) => assertOnEveryToolPath(command, expected, paths)));
 }
 
 const assertOnShellPathsFor = (commands, expected) => assertOnEveryToolPathFor(commands, expected, TOOL_PATHS.slice(0, 2));
@@ -207,7 +225,7 @@ test("a wrapper word or engram path that is only mentioned, or does not run engr
 });
 
 test("shell quotes around a flag token do not change the verdict", async () => {
-  await Promise.all([
+  await settleAll([
     assertOnEveryToolPath("engram resume '--help'", null),
     assertOnEveryToolPath('engram resume "--json"', null),
     assertOnEveryToolPath('engram resume "--json" my-slug', "ask"),
@@ -224,7 +242,7 @@ test("a large multi-line command with no engram invocation is decided quickly", 
 });
 
 test("resume with any argument that is not a --flag or -h is gated, dash-leading slugs included", async () => {
-  await Promise.all([
+  await settleAll([
     assertOnEveryToolPathFor(["engram resume -", "engram resume -auth", "engram resume -- x", "engram resume -h x"], "ask"),
     assertOnEveryToolPathFor(["engram resume -h", "engram resume --help"], null),
   ]);
@@ -245,7 +263,7 @@ test("wrapper options that take a value never leave the value in the binary slot
       );
     }
   }
-  await Promise.all(checks);
+  await settleAll(checks);
 });
 
 test("a bare read-only resume passes when a redirection, comment or later line follows it", async () => {
@@ -271,7 +289,7 @@ test("a bare read-only resume passes when a redirection, comment or later line f
     decideAsync({ tool_name: "exec", tool_input: { code: "// engram resume lists stashes\nrun({cmd: 'ls'})" } }).then((v) => assert.equal(v, null)),
     assertOnEveryToolPathFor(["engram resume my-slug 2>/dev/null", "engram resume 2>/dev/null my-slug", "engram stash --yes x > /tmp/x"], "ask"),
   );
-  await Promise.all(checks);
+  await settleAll(checks);
 });
 
 test("a quoted heredoc body is data, not commands", () => {
@@ -610,7 +628,7 @@ test("exactly one invocation of the capture skill's save.mjs passes on the shell
       checks.push(decideAsync({ ...event(command), cwd }).then((verdict) => assert.equal(verdict, null, `${path}: ${command}`)));
     }
   }
-  await Promise.all(checks);
+  await settleAll(checks);
 });
 
 test("save.mjs passes through the exec tool when it is the whole exec_command call", () => {
@@ -642,8 +660,9 @@ test("a chained, redirected, substituted or foreign save.mjs still asks", async 
 const SKILL_DIR = dirname(SAVE);
 
 test("any spelling that executes a file named save.mjs asks unless it is the one plain invocation", async () => {
-  const trailing = decideAsync({ tool_name: "exec", tool_input: { code: `await tools.exec_command({cmd: ${JSON.stringify(`cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`)}});` } });
-  await assertOnShellPathsFor([
+  const trailingEvent = { tool_name: "exec", tool_input: { code: `await tools.exec_command({cmd: ${JSON.stringify(`cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`)}});` } };
+  const trailing = decideAsync(trailingEvent).then((verdict) => assert.equal(verdict, "ask", "exec: trailing save.mjs call"));
+  await settleAll([trailing, assertOnShellPathsFor([
     `cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`,
     `cd ${SKILL_DIR}\nnode save.mjs ${SAVE_ARGS}`,
     `cd ${SKILL_DIR} && ./save.mjs ${SAVE_ARGS}`,
@@ -656,8 +675,7 @@ test("any spelling that executes a file named save.mjs asks unless it is the one
     `node --no-warnings /elsewhere/save.mjs ${SAVE_ARGS}`,
     `env FOO=1 node ${SAVE} ${SAVE_ARGS} && true`,
     `bun ${SAVE} ${SAVE_ARGS}`,
-  ], "ask");
-  assert.equal(await trailing, "ask");
+  ], "ask")]);
 });
 
 test("a normalised spelling of the plain canonical invocation still passes", () => {
@@ -692,7 +710,7 @@ test("inside a chain run, every way of executing save.mjs is denied, the canonic
     `${SKILL_DIR}/save.mjs ${SAVE_ARGS}`,
     `node --no-warnings /elsewhere/save.mjs ${SAVE_ARGS}`,
   ];
-  await Promise.all(spellings.flatMap((command) => TOOL_PATHS.map(async ([path, event]) => {
+  await settleAll(spellings.flatMap((command) => TOOL_PATHS.map(async ([path, event]) => {
     assert.equal(await decideAsync(event(command), IN_CHAIN), "deny", `${path}: ${command}`);
   })));
 });
