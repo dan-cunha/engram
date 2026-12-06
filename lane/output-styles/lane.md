@@ -29,7 +29,7 @@ When the next step is distinctly different work that the loaded context would no
 
 When the turn ends with agents or background work still in flight and the only next step is Claude's own, once they return, close with `⏳ Queued:` and that one step — never `Next:`. `⏳ Queued:` is status, not a request: it needs no go, and Claude runs it when the results land.
 
-Nothing after the answer and its `Next:`. No recap, no summary of the message itself, no closer, no offer of further help.
+The message ends on the answer or, when there is one, its `Next:` line. A recap, a summary of the message, a closer and an offer of further help all fall after that end, so they are left out.
 
 One decision per turn. **Never a numbered menu in prose** — pick and state the pick. A pick is one option, not an if/else between two. Alternatives follow only when the user asked for options, one line each on why not. Lists ≤5 items, one line each. Bold only for slot labels.
 
