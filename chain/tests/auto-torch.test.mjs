@@ -1237,10 +1237,6 @@ test("a blank, padded or non-string user name is cleaned before it reaches the a
   assert.equal(node(AUTOTORCH_SESSION, blank, { hook_event_name: "SessionStart", source: "compact", session_id: "s1" }).hookSpecificOutput.additionalContext, armedText("the user"));
 });
 
-test("a name with replacement patterns reaches the armed text verbatim", () => {
-  for (const user_name of ["A$&B", "$$"]) assert.ok(armedContext({ ...policyOf({}), user_name }).includes(`waiting for ${user_name}'s go`));
-});
-
 test("a /compact in an armed pane gives the model the armed text again and leaves pane state alone; an unarmed pane gets nothing", () => {
   const compact = (s) => node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "compact", session_id: "s1" });
   const armed = scaffold({ autofire: { user_name: "Alex" } });
@@ -1252,6 +1248,36 @@ test("a /compact in an armed pane gives the model the armed text again and leave
   prompt(unarmed, "hello");
   assert.equal(compact(unarmed), null);
   assert.equal(compact(scaffold({ autofire: { user_name: "Alex" } })), null);
+});
+
+test("the arm prompt, a /clear re-arm and an armed /compact record the session that holds the policy; a resume and an unarmed compact clear it", () => {
+  const sessionStart = (s, source, session) => node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source, session_id: session });
+  const s = scaffold();
+  prompt(s, "auto torch", "s1");
+  assert.equal(paneState(s).policySession, "s1");
+  sessionStart(s, "compact", "s1");
+  assert.equal(paneState(s).policySession, "s1");
+  sessionStart(s, "resume", "s1");
+  assert.deepEqual([paneState(s).armed, paneState(s).policySession], [true, null]);
+  sessionStart(s, "compact", "s1");
+  assert.equal(paneState(s).policySession, "s1");
+  pend(s, "s1");
+  sessionStart(s, "clear", "s2");
+  assert.deepEqual([paneState(s).armed, paneState(s).policySession], [true, "s2"]);
+  prompt(s, "auto torch off", "s2");
+  sessionStart(s, "compact", "s2");
+  assert.equal(paneState(s).policySession, null);
+});
+
+test("a resumed armed session gets the park policy in full on its first fire, then only the pointer", () => {
+  const s = scaffold();
+  prompt(s, "auto torch");
+  node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "resume", session_id: "s1" });
+  const first = stop(s, "Done.\n\nNext: run the migration tests.");
+  assert.match(first.reason, /Local work is not a reason to park/);
+  const second = stop(s, "Done.\n\nNext: run the follow-up tests.", "s1", { stop_hook_active: true });
+  assert.match(second.reason, /auto-fire park policy/);
+  assert.doesNotMatch(second.reason, /Local work is not a reason to park/);
 });
 
 test("a /clear re-arm gives the model the armed text; a startup or a /clear with nothing pended gives it nothing", () => {

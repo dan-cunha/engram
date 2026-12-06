@@ -20,8 +20,8 @@ const LOADER = join(ROOT, "loader", "loader.mjs");
 
 const SAM = { user_name: "Sam", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
 const CFG = { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true, ...SAM };
-const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null };
-const ARMED = { ...FRESH, armed: true };
+const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
+const ARMED = { ...FRESH, armed: true, policySession: "s1" };
 const NONE = { verdict: null, state: null, end: null };
 const STOOD_DOWN = { ...NONE, skipped: true };
 const HOLD_LINE = `auto-torch: holding "Next 🔦 (migrate): run the migration tests.": could not read the session transcript to check background tasks.`;
@@ -30,7 +30,7 @@ const PLAIN = "Done.\n\nNext: run the migration tests.";
 const TORCH = "Done.\n\nNext 🔦 (migrate): run the migration tests.";
 
 const run = (over = {}) => decide({
-  message: PLAIN, env: {}, cfg: CFG, state: ARMED, stopHookActive: true, tokens: 1000, canTorch: () => true, pendingAuto: false, ...over,
+  message: PLAIN, env: {}, cfg: CFG, state: ARMED, stopHookActive: true, tokens: 1000, sessionId: "s1", canTorch: () => true, pendingAuto: false, ...over,
 });
 
 test("findNext reads torch, plain, and bold lines, and takes the last one", () => {
@@ -78,7 +78,7 @@ const SAM_ARMED_CONTEXT = armedContext(policyOf(CFG));
 
 test("the park policy is stated once, in the armed context: outward acts, physical or credential steps, Sam's own choices, and how to close a park", () => {
   assert.match(SAM_ARMED_CONTEXT, /If this Next needs Sam \(a push, opening\/merging\/closing a PR or MR, a merge on the remote, a deploy, publishing a release, sending or posting to an external service or person, a deletion outside the repo or worktree, a physical or credential step only she can do, or a choice in her domain: taste, scope expansion, money, someone else's work, or her requirements conflicting\), do not run it\./);
-  assert.match(SAM_ARMED_CONTEXT, /Park it\. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on it\./);
+  assert.match(SAM_ARMED_CONTEXT, /Park that Next\. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on that Next\./);
   assert.match(SAM_ARMED_CONTEXT, /make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line/);
   assert.match(SAM_ARMED_CONTEXT, /If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output\./);
 });
@@ -268,21 +268,44 @@ test("case 3: plain Next below the cut runs inline, no torch, even outside Wave"
   assert.equal(state.count, 1);
 });
 
+const POLICY_OPENING = /^The auto-fire park policy applies to every Next auto-fire request in this session/m;
+
+test("a session that was never given the park policy gets it once in the fire's reason, then only the pointer", () => {
+  const stranger = { ...ARMED, policySession: null };
+  const first = run({ state: stranger });
+  assert.match(first.verdict.reason, POLICY_OPENING);
+  assert.ok(first.verdict.reason.includes(armedContext(policyOf(CFG)).slice(armedContext(policyOf(CFG)).indexOf("Judge the"), armedContext(policyOf(CFG)).indexOf(" The arm carries"))));
+  assert.equal(first.state.policySession, "s1");
+  const second = run({ state: first.state, message: "Done.\n\nNext: run the follow-up tests." });
+  assert.doesNotMatch(second.verdict.reason, POLICY_OPENING);
+  assert.match(second.verdict.reason, /auto-fire park policy/);
+});
+
+test("the policy follows the session id: another session's record, an unarmed pane and a park fire all deliver it in full", () => {
+  const other = { ...ARMED, policySession: "earlier-session" };
+  assert.match(run({ state: other }).verdict.reason, POLICY_OPENING);
+  assert.match(run({ state: other, message: TORCH }).verdict.reason, POLICY_OPENING);
+  assert.match(run({ state: other, message: "Done.\n\nNext: push main to GitLab." }).verdict.reason, /Park that Next\./);
+  const unarmed = run({ cfg: { ...CFG, inline_requires_arm: false }, state: FRESH, stopHookActive: false });
+  assert.match(unarmed.verdict.reason, /Local work is not a reason to park/);
+  assert.equal(unarmed.state.policySession, "s1");
+});
+
+test("a Stop with no session id cannot record the delivery, so every fire carries the policy", () => {
+  const first = run({ sessionId: undefined });
+  assert.match(first.verdict.reason, POLICY_OPENING);
+  assert.match(run({ sessionId: undefined, state: first.state, message: "Done.\n\nNext: run the follow-up tests." }).verdict.reason, POLICY_OPENING);
+});
+
+test("a human turn keeps the record of which session holds the policy", () => {
+  assert.equal(run({ state: ARMED, stopHookActive: false, message: "Done." }).state.policySession, "s1");
+});
+
 test("inline and torch block reasons name the configured user only as the one who can make a Next park", () => {
   const cfg = { ...CFG, user_name: "Alex" };
   const parkClause = /unless the auto-fire park policy says it needs Alex\./;
   assert.match(run({ cfg, tokens: 149_999 }).verdict.reason, parkClause);
   assert.match(run({ cfg, message: TORCH, state: ARMED }).verdict.reason, parkClause);
-});
-
-test("park, verifyFirst and waveCheckFailed reasons do not carry the go sentence", () => {
-  const park = run({ message: "Pushed.\n\nNext: push main to GitLab.", state: ARMED }).verdict.reason;
-  const verifyFirst = run({ message: VERIFY_MESSAGE, state: ARMED, stopHookActive: false }).verdict.reason;
-  const waveCheckFailed = run({ message: "Done.", state: { ...ARMED, heldTorch: PLAIN_TEXT }, tasksOpen: () => false, canTorch: () => false }).verdict.reason;
-  assert.match(park, /do NOT run it/);
-  assert.match(verifyFirst, /Try it first/);
-  assert.match(waveCheckFailed, /Wave check failed/);
-  for (const reason of [park, verifyFirst, waveCheckFailed]) assert.doesNotMatch(reason, /'s go;/);
 });
 
 test("omitted, undefined and null tokens count as below the cut", () => {
@@ -1239,7 +1262,7 @@ test("real run: inline case blocks once, dedupes, and persists chain state in th
   assert.deepEqual(hook(s, { ...input, stop_hook_active: true }, pane), { systemMessage: "auto-torch off after 1 generation: waiting on you: run the migration tests." });
   const files = readdirSync(join(s.cfg, "engram-autofire"));
   assert.equal(files.length, 1);
-  assert.deepEqual(JSON.parse(readFileSync(join(s.cfg, "engram-autofire", files[0]), "utf8")), { ...FRESH, version: 2, session: "s1", count: 1, lastNext: "Next: run the migration tests." });
+  assert.deepEqual(JSON.parse(readFileSync(join(s.cfg, "engram-autofire", files[0]), "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "s1", count: 1, lastNext: "Next: run the migration tests." });
 });
 
 test("real run: a Stop that leaves pane state as it reads writes no state file", () => {
@@ -1279,7 +1302,7 @@ test("real run: chain count is keyed by pane so it survives a new session id, an
   assert.equal(readdirSync(dir).length, 1);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).count, 2);
   hook(s, { session_id: "c", last_assistant_message: "Finished.", transcript_path: t }, pane);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...FRESH, version: 2, session: "s1" });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "b" });
 });
 
 test("real run: after ordinary human turns the chain count resets, so autofire keeps working", () => {

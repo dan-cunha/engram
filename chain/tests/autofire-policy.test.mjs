@@ -14,10 +14,10 @@ import { dashboardMessages, transcriptPath } from "../lib/chain-log.mjs";
 const BASE_CFG = { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true };
 const SAM = { user_name: "Sam", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
 const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null };
-const ARMED = { ...FRESH, armed: true };
+const ARMED = { ...FRESH, armed: true, policySession: "s1" };
 
 const verdictFor = ({ message, cfg, state = ARMED, tokens = 1000, stopHookActive = true }) =>
-  decide({ message, env: {}, cfg, state, stopHookActive, tokens, canTorch: () => true, pendingAuto: false }).verdict;
+  decide({ message, env: {}, cfg, state, stopHookActive, tokens, sessionId: "s1", canTorch: () => true, pendingAuto: false }).verdict;
 
 const RUN_MESSAGE = "Done.\n\nNext: run the migration tests.";
 const TORCH_MESSAGE = "Done.\n\nNext 🔦 (migrate): run the migration tests.";
@@ -25,12 +25,13 @@ const PARK_MESSAGE = "Done.\n\nNext: push the branch.";
 const VERIFY_MESSAGE = "Done.\n\nNext: Sam, check whether the button triggers the save.";
 
 const TODAY_NEEDS_SAM =
+  "Judge the `Next:` line the hook gives you. " +
   "If this Next needs Sam (a push, opening/merging/closing a PR or MR, a merge on the remote, a deploy, publishing a release, sending or posting to an external service or person, a deletion outside the repo or worktree, " +
   "a physical or credential step only she can do, or a choice in her domain: taste, scope expansion, money, someone else's work, or her requirements conflicting), do not run it. " +
-  "Local work is not parked: local merges and fast-forwards, deletes inside the repo, release builds, and deleting merged branches locally or on origin. " +
-  "Park it. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on it. " +
+  "Park that Next. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on that Next. " +
   "Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.";
+  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output. " +
+  "Local work is not a reason to park: local merges and fast-forwards, deletes inside the repo, release builds, and deleting merged branches locally or on origin.";
 
 test("configured as Sam, the armed context carries today's park policy byte for byte, once", () => {
   const armed = armedContext(policyOf({ ...BASE_CFG, ...SAM }));
@@ -52,6 +53,12 @@ test("configured as Sam, every emitted reason is a short pointer to that policy"
     "Next auto-fire: this Next asks Sam to check or verify something. Try it first: run the check yourself (headless run, screenshot, log) and report what you saw. " +
     "Only if it is a physical or credential step, leave it, batch it with everything else Sam must do, and list what to watch for first.",
   );
+});
+
+test("configured as Sam, a session that never received the policy gets it in full, once, after the pointer line", () => {
+  const cfg = { ...BASE_CFG, ...SAM };
+  const reason = verdictFor({ message: PARK_MESSAGE, cfg, state: { ...ARMED, policySession: null } }).reason;
+  assert.equal(reason, `Next auto-fire: this Next needs Sam, so do NOT run it. Park it per the auto-fire park policy.\nNext: push the branch.\n\nThe auto-fire park policy applies to every Next auto-fire request in this session; later requests only point to it. Run a Next that does not need Sam without waiting for Sam's go. ${TODAY_NEEDS_SAM}`);
 });
 
 test("with no name configured, every emitted reason names the generic user, uses no personal pronouns and not a configured name", () => {

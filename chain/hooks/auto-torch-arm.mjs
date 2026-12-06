@@ -36,7 +36,7 @@ function decideHuman({ text, sessionId, state, patterns: { arm, off } }) {
   if (state.pended) return { state: null, message: null, ended: null };
   if (arm.test(text)) {
     const fresh = state.armed ? settled : { ...settled, armed: true, count: 0, lastNext: null, handoff: false, run: null, gen: 1, parked: [] };
-    return { state: fresh, message: ARMED_MESSAGE, ended: null };
+    return { state: { ...fresh, policySession: sessionId ?? null }, message: ARMED_MESSAGE, ended: null };
   }
   if (!state.armed) return { state: state.handoffPrompt || state.handoff ? settled : null, message: null, ended: null };
   return { state: settled, message: null, ended: null };

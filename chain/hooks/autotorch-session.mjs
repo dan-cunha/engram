@@ -33,20 +33,31 @@ function markSession({ env, sessionId }) {
 
 const paneStateIgnored = ({ env, sessionId, cfg }) => env.ENGRAM_CHAIN_RUN || isNestedSession(env, sessionId) || !paneKey(env) || autofireDisabled(env, cfg);
 
-function armedPaneOnCompact({ env, source, sessionId, cfg }) {
-  if (source !== "compact" || paneStateIgnored({ env, sessionId, cfg })) return false;
-  return readState(statePath(env, sessionId)).armed === true;
-}
-
 const armedHookOutput = (cfg) => ({ hookEventName: "SessionStart", additionalContext: armedContext(policyOf(cfg)) });
+
+function recordPolicySession({ env, sessionId, policySession }) {
+  const path = statePath(env, sessionId);
+  const state = readState(path);
+  if (state.policySession !== policySession) writeState(path, { ...state, policySession });
+}
 
 function disarmFreshSession({ env, source, sessionId, cfg }) {
   if (paneStateIgnored({ env, sessionId, cfg })) return;
   const path = statePath(env, sessionId);
   const state = readState(path);
-  if (source === "resume" && state.session === sessionId) return;
-  writeState(path, { ...state, armed: false, handoff: false, handoffPrompt: false, run: null, gen: 1, parked: [], heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, session: sessionId ?? state.session });
+  if (source === "resume" && state.session === sessionId) {
+    if (state.policySession !== null) writeState(path, { ...state, policySession: null });
+    return;
+  }
+  writeState(path, { ...state, armed: false, handoff: false, handoffPrompt: false, run: null, gen: 1, parked: [], heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null, session: sessionId ?? state.session });
   endRunSilently(state, "finished");
+}
+
+function deliverOnCompact({ env, sessionId, cfg }) {
+  if (paneStateIgnored({ env, sessionId, cfg })) return null;
+  const armed = readState(statePath(env, sessionId)).armed === true;
+  try { recordPolicySession({ env, sessionId, policySession: armed ? sessionId ?? null : null }); } catch {}
+  return armed ? { hookSpecificOutput: armedHookOutput(cfg) } : null;
 }
 
 function sessionStartOutput({ source, cwd, sessionId, env = process.env }) {
@@ -56,9 +67,12 @@ function sessionStartOutput({ source, cwd, sessionId, env = process.env }) {
     try { disarmFreshSession({ env, source, sessionId, cfg }); } catch {}
   }
   try { markSession({ env, sessionId }); } catch {}
-  if (armedNote) return { systemMessage: armedNote, hookSpecificOutput: armedHookOutput(cfg) };
+  if (armedNote) {
+    try { recordPolicySession({ env, sessionId, policySession: sessionId ?? null }); } catch {}
+    return { systemMessage: armedNote, hookSpecificOutput: armedHookOutput(cfg) };
+  }
   try {
-    if (armedPaneOnCompact({ env, source, sessionId, cfg })) return { hookSpecificOutput: armedHookOutput(cfg) };
+    if (source === "compact") return deliverOnCompact({ env, sessionId, cfg });
   } catch {}
   return null;
 }
