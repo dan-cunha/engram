@@ -10,12 +10,12 @@ import { lastContextTokensOfFile, tailOfFile } from "../lib/context-tokens.mjs";
 import { findPane, notifyPane, badgePane } from "../lib/terminal-wave.mjs";
 import { openTaskIds, runningTasksText, idsMeanOpen } from "../lib/open-tasks.mjs";
 import { peekPending } from "../lib/pane-pending.mjs";
-import { FRESH_STATE, statePath, readState, writeState } from "../lib/autotorch-state.mjs";
+import { FRESH_STATE, statePath, readState, writeState, stateMatchesFile } from "../lib/autotorch-state.mjs";
 import { endArmedRun, autofireConfig } from "../lib/autotorch.mjs";
 import { isStopped } from "../lib/run-layout.mjs";
 import { findNext, findQueued, parkedStepsAbove, lastNextLine, parseNext, nextBody } from "../lib/next-parser.mjs";
 import { policyOf, asksToCheckPattern, changeRequestMentionPattern, outwardActPattern } from "./autofire-patterns.mjs";
-import { inPaneWaitingActsText } from "../lib/wait-list.mjs";
+import { PARK_POLICY_NAME, firePolicyText } from "../lib/autofire-vocabulary.mjs";
 import { appendDecisionLog, logHookError } from "../lib/autofire-log.mjs";
 import { stopOutcome, withStatusLine } from "../lib/autofire-status.mjs";
 import { paneKey } from "../lib/pane-pending.mjs";
@@ -25,13 +25,6 @@ const withPane = (job) => ({ ...job, pane: job.pane ?? { wsh: job.wsh, block: jo
 
 const PANE_TIMEOUT_MS = 10000;
 const NOTICE_CLAIM_MS = 2 * PANE_TIMEOUT_MS;
-
-const needsUserText = (policy) =>
-  inPaneWaitingActsText(policy) +
-  "Local work is not parked: local merges and fast-forwards, deletes inside the repo, release builds, and deleting merged branches locally or on origin. " +
-  `Park it. Finish every other in-scope step that is unblocked and does not need ${policy.user_name}, skipping steps that depend on it. ` +
-  "Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.";
 
 export { findNext, parkedStepsAbove };
 
@@ -89,8 +82,8 @@ export const needsUser = (text, cfg) => {
   return outwardActPattern(policy).test(body) || touchesChangeRequest(body, policy) || removesOutsideRepo(body);
 };
 
-const torchReason = (text, policy) => `Next auto-fire: run the torch:torch skill on this Next now. Do not wait for ${policy.user_name}'s go; the only exception is a Next that needs ${policy.user_name}, below. ${needsUserText(policy)}\n${text}`;
-const inlineReason = (text, policy) => `Next auto-fire: run this Next now, inline, in this session (no torch). Do not wait for ${policy.user_name}'s go; the only exception is a Next that needs ${policy.user_name}, below. ${needsUserText(policy)}\n${text}`;
+const torchReason = (text, { user_name: name }) => `Next auto-fire: run the torch:torch skill on this Next now, unless the ${PARK_POLICY_NAME} says it needs ${name}.\n${text}`;
+const inlineReason = (text, { user_name: name }) => `Next auto-fire: run this Next now, inline (no torch), unless the ${PARK_POLICY_NAME} says it needs ${name}.\n${text}`;
 const waveCheckFailedReason = (text) =>
   "Next auto-fire: the held torch could not auto-fire because the Wave check failed. " +
   "End the turn by closing with the held line below, copied verbatim as your last line, and do no other work.\n" + text;
@@ -101,13 +94,10 @@ const capDroppedNotice = (text, max) => `auto-torch: dropped held "${text}": max
 const verifyFirstReason = ({ user_name: name }) =>
   `Next auto-fire: this Next asks ${name} to check or verify something. Try it first: run the check yourself (headless run, screenshot, log) and report what you saw. ` +
   `Only if it is a physical or credential step, leave it, batch it with everything else ${name} must do, and list what to watch for first.`;
-const parkReason = (text, { user_name: name }) =>
-  `Next auto-fire: this Next needs ${name}, so do NOT run it. Park it. Finish every other in-scope step that is unblocked and does not need ${name}, ` +
-  "skipping steps that depend on the parked one. Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.\n" + text;
+const parkReason = (text, { user_name: name }) => `Next auto-fire: this Next needs ${name}, so do NOT run it. Park it per the ${PARK_POLICY_NAME}.\n${text}`;
 
 // Pane state that survives a human turn: the arm and the run it belongs to.
-const humanTurn = (s) => ({ ...FRESH_STATE, parked: [], armed: s.armed, run: s.run, gen: s.gen, session: s.session, handoffPrompt: s.handoffPrompt });
+const humanTurn = (s) => ({ ...FRESH_STATE, parked: [], armed: s.armed, run: s.run, gen: s.gen, session: s.session, handoffPrompt: s.handoffPrompt, policySession: s.policySession });
 const runClosed = ({ verifyFirst, ...s }) => ({ ...s, run: null, gen: 1, parked: [], handoff: false, handoffPrompt: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null });
 const stretchEnded = (s) => ({ ...runClosed(s), armed: false });
 
@@ -133,10 +123,13 @@ export function stateAtStop(state, stopHookActive) {
 // Returns { verdict, state, end, endState?, notice?, noticeKind?, skipped?, skip?, blockedBy?, hold? }: a block or null, the new pane state or null to leave it, why an armed run ended (cap, stop, parked, finished) or null, the state endArmedRun should record when it differs from the pre-Stop state (a held torch cut by the cap),
 // and a message for the user when a Next that wants a torch (a torch Next, or a plain one past the cut in an armed pane) is held for open tasks (noticeKind "hold"), or when a held Next is dropped at max_chain with no run open to record it (noticeKind "drop").
 // The rest are facts for the status line: `skipped` when the hook stood down before reading anything (disabled, chain child, pending auto torch), `skip` when an armed Stop fired nothing because the Wave check failed, `blockedBy` when the block is the Wave-check-failed close-out, `hold` when this Stop put a Next on hold.
-export function decide({ message, env, cfg, state, stopHookActive, tokens, tokensUnreadable = false, canTorch, tasksOpen = () => false, openTaskIds = () => [], madeNoToolCalls = () => false, pendingAuto, stopped = false, now = Date.now() }) {
+export function decide({ message, env, cfg, state, stopHookActive, tokens, tokensUnreadable = false, sessionId, canTorch, tasksOpen = () => false, openTaskIds = () => [], madeNoToolCalls = () => false, pendingAuto, stopped = false, now = Date.now() }) {
   const none = { verdict: null, state: null, end: null };
   const policy = policyOf(cfg);
   if (autofireDisabled(env, cfg) || env.ENGRAM_CHAIN_RUN || pendingAuto) return { ...none, skipped: true };
+  const policyDue = !sessionId || state.policySession !== sessionId;
+  const delivery = policyDue ? { policySession: sessionId ?? null } : {};
+  const withPolicy = (reason) => (policyDue ? `${reason}\n\n${firePolicyText(policy)}` : reason);
   const quiet = state.notificationTurn && !stopHookActive;
   let current = stateAtStop(state, stopHookActive);
   if (current.armed && stopped) return { verdict: null, state: stretchEnded(current), end: "stop" };
@@ -160,8 +153,8 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
       };
     }
     return {
-      verdict: { decision: "block", reason: torchReason(current.heldTorch, policy) },
-      state: { ...current, count: current.count + 1, lastNext: current.heldTorch, handoff: true, heldTorch: null, heldNoticed: null, waveCheckFailed: false },
+      verdict: { decision: "block", reason: withPolicy(torchReason(current.heldTorch, policy)) },
+      state: { ...current, count: current.count + 1, lastNext: current.heldTorch, handoff: true, heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
       end: null,
     };
   }
@@ -208,8 +201,8 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   }
   if (parks) {
     return {
-      verdict: { decision: "block", reason: parkReason(next.text, policy) },
-      state: { ...current, count: current.count + 1, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }], heldTorch: null, heldNoticed: null, waveCheckFailed: false },
+      verdict: { decision: "block", reason: withPolicy(parkReason(next.text, policy)) },
+      state: { ...current, count: current.count + 1, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }], heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
       end: null,
     };
   }
@@ -229,8 +222,8 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   }
   const asTorch = wantsTorch && !tasksHold;
   return {
-    verdict: { decision: "block", reason: (asTorch ? torchReason : inlineReason)(next.text, policy) },
-    state: { ...current, count: current.count + 1, lastNext: next.text, handoff: current.handoff || asTorch, heldTorch: null, heldNoticed: null, waveCheckFailed: false },
+    verdict: { decision: "block", reason: withPolicy((asTorch ? torchReason : inlineReason)(next.text, policy)) },
+    state: { ...current, count: current.count + 1, lastNext: next.text, handoff: current.handoff || asTorch, heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
     end: null,
   };
 }
@@ -299,6 +292,7 @@ function main() {
     const result = decide({
       message, env, cfg,
       state: old,
+      sessionId: input.session_id,
       stopHookActive: input.stop_hook_active === true,
       ...(next && !next.torch && contextSizeOf(input)),
       canTorch: reads.canTorch,
@@ -309,7 +303,8 @@ function main() {
       stopped: Boolean(old.armed && old.run && isStopped(old.run)),
     });
     const { verdict, state, end, endState, notice } = result;
-    if (state) writeState(path, { ...state, heldNoticed: null });
+    const written = state && { ...state, heldNoticed: null };
+    if (written && !stateMatchesFile(path, written)) writeState(path, written);
     const held = (state ?? old).heldTorch;
     const noticePath = noticeFile(path);
     if (!held) rmSync(noticePath, { force: true });

@@ -7,7 +7,7 @@ import { configDir } from "./paths.mjs";
 import { paneKey, holdsWaitingTorch, PENDING_MAX_AGE_MS } from "./pane-pending.mjs";
 import { isRunDir, recordGenSession } from "./run-layout.mjs";
 
-export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null };
+export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
 
 // Files below version 2 predate the opt-in arm and read as unarmed, which wipes the arms the old default-on wrote.
 const STATE_VERSION = 2;
@@ -59,6 +59,7 @@ export function readState(path) {
       heldNoticed: text(s.heldNoticed),
       waveCheckFailed: s.waveCheckFailed === true,
       pended: pendedOf(s.pended),
+      policySession: text(s.policySession),
       parked: Array.isArray(s.parked) ? s.parked.filter((p) => p && typeof p.text === "string").map((p) => ({ text: p.text, ts: Number.isFinite(p.ts) ? p.ts : 0 })) : [],
     };
   } catch {
