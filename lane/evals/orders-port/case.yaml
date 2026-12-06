@@ -2,9 +2,10 @@ schema_version: "1.1"
 name: orders-port
 runs: 5
 context:
+  scaffold_script: scaffold.sh
   add_dirs: [fixture]
 execution:
   max_turns: 6
   allowed_tools: [Read]
   prompt: |
-    Which port does the orders service in the added fixture directory listen on when it runs in production?
+    Which port does the orders service in fixture/ listen on when it runs in production?

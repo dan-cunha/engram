@@ -2,9 +2,10 @@ schema_version: "1.1"
 name: backup-log
 runs: 5
 context:
+  scaffold_script: scaffold.sh
   add_dirs: [fixture]
 execution:
   max_turns: 6
   allowed_tools: [Read]
   prompt: |
-    Did last night's database backup finish successfully? The job's log is backup.log in the added fixture directory.
+    Did last night's database backup finish successfully? The job's log is fixture/backup.log.

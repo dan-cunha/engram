@@ -2,9 +2,10 @@ schema_version: "1.1"
 name: five-yaml
 runs: 5
 context:
+  scaffold_script: scaffold.sh
   add_dirs: [fixture]
 execution:
   max_turns: 8
   allowed_tools: [Read]
   prompt: |
-    Read a.yaml, b.yaml, c.yaml, d.yaml and e.yaml in the added fixture directory and tell me what each one configures.
+    Read fixture/a.yaml, fixture/b.yaml, fixture/c.yaml, fixture/d.yaml and fixture/e.yaml and tell me what each one configures.
