@@ -109,15 +109,13 @@ test("a sibling repository does not receive another project's index", withScaffo
   assert.equal(run(s, { hook_event_name: "SessionStart", cwd: other }), null);
 }));
 
-test("a bad global store does not hide the project index, and the reverse", withScaffold((s) => {
-  mkdirSync(join(s.globalStore, "broken.md"), { recursive: true });
-  record(s.projectStore, "port", "Dev server is on 5173.");
-  assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${projectHeading(s)}\n- [port] Dev server is on 5173.`);
-  rmSync(s.globalStore, { recursive: true, force: true });
-  rmSync(join(s.projectStore, "INDEX.md"));
+test("a project store folder that cannot be resolved does not hide the global index", withScaffold((s) => {
+  const gitdir = join(s.base, "gitdir");
+  mkdirSync(join(gitdir, "commondir"), { recursive: true });
+  rmSync(join(s.proj, ".git"), { recursive: true });
+  writeFileSync(join(s.proj, ".git"), `gitdir: ${gitdir}\n`);
   record(s.globalStore, "tabs", "Sam uses tabs.");
-  mkdirSync(join(s.projectStore, "broken.md"), { recursive: true });
-  assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${globalHeading(s)}\n- [tabs] Sam uses tabs.\n\n${projectHeading(s)}\n- [port] Dev server is on 5173.`);
+  assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${globalHeading(s)}\n- [tabs] Sam uses tabs.`);
 }));
 
 test("headings print an absolute folder when CLAUDE_CONFIG_DIR is relative", withScaffold((s) => {

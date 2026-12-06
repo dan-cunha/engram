@@ -85,13 +85,6 @@ export function forwardToChain(argv, { cwd = process.cwd(), prog, ...lookup } = 
   });
 }
 
-export async function runChainHook(hook, lookup) {
-  const found = findChainCli(lookup);
-  const file = found.libDir && join(found.libDir, "..", "hooks", `${hook}.mjs`);
-  if (!file || !existsSync(file)) { console.error(found.tooOld ? found.error : `engram ${hook}: ${NOT_INSTALLED}`); return; }
-  (await import(pathToFileURL(file).href)).main();
-}
-
 class ChainError extends Error {}
 
 const unavailable = () => { throw new ChainError(`engram: ${NOT_INSTALLED}`); };
