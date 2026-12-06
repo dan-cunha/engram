@@ -87,6 +87,7 @@ test("rejects bad slugs, scopes, types and empty bodies without writing", withSc
 test("a CRLF index survives a save", withScaffold((s) => {
   mkdirSync(s.projectStore, { recursive: true });
   writeFileSync(join(s.projectStore, "old.md"), "---\nname: old\n---\nOld fact.\n");
+  writeFileSync(join(s.projectStore, "mid.md"), "---\nname: mid\n---\nMid fact.\n");
   writeFileSync(join(s.projectStore, "INDEX.md"), "- [old] Old fact.\r\n- [mid] Mid fact.\r\n");
   assert.equal(save(s, ["--scope", "project", "--name", "new"], "New fact.").status, 0);
   assert.equal(read(join(s.projectStore, "INDEX.md")), "- [mid] Mid fact.\n- [new] New fact.\n- [old] Old fact.\n");
