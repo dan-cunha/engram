@@ -265,3 +265,17 @@ test("TORCH_PROG names the program in output and TORCH_CWD is the directory torc
   assert.match(tc(e, ["stash", "--help"], "", { TORCH_PROG: "engram" }), /^ {2}engram stash --yes/);
   rmSync(e.base, { recursive: true, force: true });
 });
+
+test("resume: exact slug wins, a unique substring resolves, an ambiguous substring pops nothing and lists the matches", () => {
+  const e = env();
+  for (const name of ["ship", "ship-docs", "ship-api", "audit"]) tc(e, ["stash", "--yes", "--name", name, "--title", name, `body of ${name}`]);
+  let stderr = "";
+  try { tc(e, ["resume", "sh"]); } catch (err) { stderr = String(err.stderr); }
+  for (const name of ["ship", "ship-docs", "ship-api"]) assert.ok(stderr.includes(name), `${name} listed`);
+  assert.ok(!stderr.includes("audit"), "non-matching slug not listed");
+  assert.ok(existsSync(join(savedDir(e), "ship-api.md")) && existsSync(join(savedDir(e), "ship-docs.md")), "nothing popped");
+  assert.match(tc(e, ["resume", "ship"]), /body of ship\n/, "exact slug wins over longer matches");
+  assert.ok(existsSync(join(savedDir(e), "ship-docs.md")), "other ship-* stashes untouched");
+  assert.match(tc(e, ["resume", "aud"]), /body of audit/, "unique substring resolves");
+  rmSync(e.base, { recursive: true, force: true });
+});

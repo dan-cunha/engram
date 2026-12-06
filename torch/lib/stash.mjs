@@ -85,9 +85,15 @@ export function writeStash(cwd, { name, title, body, scope = "project", ttl = "3
 
 // Atomic pop: re-verify the file against disk (the SessionStart title list is a
 // cached snapshot — a concurrent session may have popped it), read, delete.
-// Returns null if nothing matched / lost the race.
+// Returns null if nothing matched / lost the race; throws if a substring matches several stashes.
 export function popStash(cwd, slug, dir = stashDir(cwd), { exact = false } = {}) {
-  const s = listStashes(cwd, dir).find((x) => x.name === slug) || (exact ? null : listStashes(cwd, dir).find((x) => x.name.includes(slug)));
+  const all = listStashes(cwd, dir);
+  let s = all.find((x) => x.name === slug);
+  if (!s && !exact) {
+    const matches = all.filter((x) => x.name.includes(slug));
+    if (matches.length > 1) throw new Error(`"${slug}" matches ${matches.length} stashed torches: ${matches.map((m) => m.name).join(", ")} — name one exactly`);
+    s = matches[0];
+  }
   if (!s || !existsSync(s.abs)) return null;
   const { name, title, body } = s;
   removeStashFile(s.abs);
