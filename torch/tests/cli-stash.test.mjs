@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { env, tc, savedDir, retiredDir as retiredDirOf, BIN } from "./cli-helpers.mjs";
-import { splitStashes } from "../lib/stash.mjs";
+import { splitStashes, parseStash } from "../lib/stash.mjs";
 
 test("stash → ls → resume injects and atomically pops", () => {
   const e = env();
@@ -263,6 +263,18 @@ test("TORCH_PROG names the program in output and TORCH_CWD is the directory torc
   assert.match(out, /— engram resume wip {2}\(rename: engram stash rename wip /);
   assert.match(tc(e, ["resume"], "", { TORCH_PROG: "engram" }), /^stashed torches:[\s\S]*\nengram resume <slug> to inject \+ pop one\n$/);
   assert.match(tc(e, ["stash", "--help"], "", { TORCH_PROG: "engram" }), /^ {2}engram stash --yes/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+test("a torch titled like a literal (true, false, null, 123) stashes and resumes as text", () => {
+  const e = env();
+  for (const title of ["true", "false", "null", "123"]) {
+    const name = `lit-${title}`;
+    tc(e, ["stash", "--yes", "--name", name, "--title", title, "# goal\n\n## Next do it"]);
+    assert.strictEqual(parseStash(join(savedDir(e), `${name}.md`)).title, title, "title survives frontmatter parsing as a string");
+    assert.match(tc(e, ["resume", name]), /## Next do it/);
+  }
+  assert.match(tc(e, ["resume"]), /no stashed torches/);
   rmSync(e.base, { recursive: true, force: true });
 });
 

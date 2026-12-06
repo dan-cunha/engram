@@ -7,9 +7,7 @@ export function parseFrontmatter(raw) {
     for (const line of m[1].split("\n")) {
       const i = line.indexOf(":");
       if (i > 0) {
-        let v = line.slice(i + 1).trim();
-        if (v === "true") v = true; else if (v === "false") v = false;
-        fm[line.slice(0, i).trim()] = v;
+        fm[line.slice(0, i).trim()] = line.slice(i + 1).trim();
       }
     }
   }
