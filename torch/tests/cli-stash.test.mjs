@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { env, tc, savedDir, retiredDir as retiredDirOf, BIN } from "./cli-helpers.mjs";
+import { env, tc, savedDir, BIN } from "./cli-helpers.mjs";
 import { splitStashes, parseStash } from "../lib/stash.mjs";
 
 test("stash → ls → resume injects and atomically pops", () => {
@@ -142,85 +142,6 @@ test("stash ls --all skips a directory named like a torch, a dangling symlink an
   symlinkSync(join(e.base, "nowhere"), join(e.cfg, "torch", "saved", "dangling-folder"));
   writeFileSync(join(e.cfg, "torch", "saved", "plain-file"), "x");
   assert.deepEqual(JSON.parse(tc(e, ["stash", "ls", "--all", "--json"])).map((s) => s.name), ["good"]);
-  rmSync(e.base, { recursive: true, force: true });
-});
-
-const LEGACY = "---\ntitle: old thing\nname: old\nscope: project\nlast_verified: 2026-07-01\nttl: 30d\n---\nold body\n";
-
-function plantLegacy(e, root, name, content = LEGACY) {
-  const dir = join(root, ".engram", "stash");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${name}.md`), content);
-  return join(dir, `${name}.md`);
-}
-
-test("stash import-legacy copies this project's legacy stashes forward, leaves originals, and is idempotent", () => {
-  const e = env();
-  const original = plantLegacy(e, e.proj, "old");
-  const first = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual(first.copied.map((r) => [r.name, r.project]), [["old", e.proj]]);
-  assert.equal(readFileSync(original, "utf8"), LEGACY, "original untouched");
-  const copy = readFileSync(join(savedDir(e), "old.md"), "utf8");
-  assert.match(copy, new RegExp(`\nproject: ${e.proj}\n`));
-  assert.match(tc(e, ["stash", "ls"]), /old.*old thing/);
-  const second = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual([second.copied.length, second.skipped.map((r) => r.name), second.clashes.length], [0, ["old"], 0]);
-  assert.match(tc(e, ["stash", "import-legacy"]), /skipped  old.*\nimported 0, skipped 1, clashes 0/);
-  rmSync(e.base, { recursive: true, force: true });
-});
-
-test("stash import-legacy reports a name clash with different content and does not overwrite", () => {
-  const e = env();
-  tc(e, ["stash", "--yes", "--name", "old", "--title", "new work", "fresh body"]);
-  const before = readFileSync(join(savedDir(e), "old.md"), "utf8");
-  plantLegacy(e, e.proj, "old");
-  const r = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual([r.copied.length, r.skipped.length, r.clashes.map((c) => c.name)], [0, 0, ["old"]]);
-  assert.equal(readFileSync(join(savedDir(e), "old.md"), "utf8"), before);
-  assert.match(tc(e, ["stash", "import-legacy"]), /CLASH    old/);
-  rmSync(e.base, { recursive: true, force: true });
-});
-
-test("stash import-legacy also imports projects named by the legacy stash index", () => {
-  const e = env();
-  const other = join(e.base, "other");
-  const original = plantLegacy(e, other, "far", LEGACY.replace("name: old", "name: far"));
-  mkdirSync(join(e.cfg, "engram"), { recursive: true });
-  writeFileSync(join(e.cfg, "engram", "stash-index.json"), JSON.stringify({ [original]: { name: "far", store: join(other, ".engram", "stash") } }));
-  const r = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual(r.copied.map((c) => [c.name, c.project, c.to]), [["far", other, join(e.cfg, "torch", "saved", "other", "far.md")]]);
-  assert.deepEqual(JSON.parse(tc(e, ["stash", "ls", "--all", "--json"])).map((x) => [x.name, x.project]), [["far", other]]);
-  assert.ok(existsSync(original));
-  rmSync(e.base, { recursive: true, force: true });
-});
-
-test("import-legacy puts the project line into an empty or CRLF frontmatter block", () => {
-  const e = env();
-  plantLegacy(e, e.proj, "empty", "---\n---\nempty body\n");
-  plantLegacy(e, e.proj, "crlf", "---\r\ntitle: crlf thing\r\nname: crlf\r\n---\r\ncrlf body\r\n");
-  JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.equal(readFileSync(join(savedDir(e), "empty.md"), "utf8"), `---\nproject: ${e.proj}\n---\nempty body\n`);
-  assert.equal(readFileSync(join(savedDir(e), "crlf.md"), "utf8"), `---\r\ntitle: crlf thing\r\nname: crlf\r\nproject: ${e.proj}\r\n---\r\ncrlf body\r\n`);
-  rmSync(e.base, { recursive: true, force: true });
-});
-
-test("import-legacy copies stash-retired into the retired folder with the same skip and clash rules, reported separately", () => {
-  const e = env();
-  const retired = join(e.proj, ".engram", "stash-retired");
-  mkdirSync(retired, { recursive: true });
-  writeFileSync(join(retired, "settled.md"), LEGACY.replace("name: old", "name: settled"));
-  writeFileSync(join(retired, "clash.md"), LEGACY.replace("name: old", "name: clash"));
-  mkdirSync(join(e.cfg, "torch", "retired", "proj"), { recursive: true });
-  writeFileSync(join(e.cfg, "torch", "retired", "proj", "clash.md"), "different");
-  const first = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual([first.copied.length, first.retired.copied.map((r) => r.name), first.retired.clashes.map((r) => r.name)], [0, ["settled"], ["clash"]]);
-  assert.match(readFileSync(join(retiredDirOf(e), "settled.md"), "utf8"), new RegExp(`\nproject: ${e.proj}\n`));
-  assert.equal(readFileSync(join(retiredDirOf(e), "clash.md"), "utf8"), "different");
-  assert.ok(existsSync(join(retired, "settled.md")), "original untouched");
-  const second = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual([second.retired.copied.length, second.retired.skipped.map((r) => r.name)], [0, ["settled"]]);
-  assert.match(tc(e, ["stash", "import-legacy"]), /retired imported 0, skipped 1, clashes 1$/m);
-  assert.ok(!existsSync(savedDir(e)), "retired files do not land in the saved folder");
   rmSync(e.base, { recursive: true, force: true });
 });
 

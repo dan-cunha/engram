@@ -1,3 +1,5 @@
+import { PREPARE_DEFAULTS } from "./prepare-config.mjs";
+
 export const handoffCommands = (prog) => [
   {
     name: "resume", order: 13,
@@ -10,7 +12,7 @@ export const handoffCommands = (prog) => [
   {
     name: "fit", order: 14,
     flags: { max: "value", json: "bool" },
-    usage: `  ${prog} fit [--max n] <body>       measure a torch against prepare.max_torch_chars (default 3500); stdin ok; exit 1 = over
+    usage: `  ${prog} fit [--max n] <body>       measure a torch against prepare.max_torch_chars (default ${PREPARE_DEFAULTS.max_torch_chars}); stdin ok; exit 1 = over
       --json   print {ok, n, cap, over} as one JSON line (exit codes unchanged; an empty body measures 0; a bad --max is {ok:false, error})`,
   },
   {
@@ -28,13 +30,12 @@ export const handoffCommands = (prog) => [
     flags: { yes: "bool", title: "value", name: "value", all: "bool", apply: "bool", blocked: "bool", max: "value", json: "bool", prune: "bool", "stash-dir": "value", run: "value", kind: "value" },
     guard: { writeUnlessSubcommand: ["ls", "rename"] },
     usage: `  ${prog} stash --yes <body>         stash a torch to disk — fires only on the word "stash"; requires --yes (--title/--name optional)
-      --max n   torch-size cap for this stash (default prepare.max_torch_chars, 3500)
+      --max n   torch-size cap for this stash (default prepare.max_torch_chars, ${PREPARE_DEFAULTS.max_torch_chars})
       --run <key> --kind <kind>   record the chain run and kind the stash belongs to
       --json   print {ok, path, name, title} as one JSON line (failures print {ok:false, error}, exit 1)
   ${prog} stash ls [--all] [--json] [--prune] [--stash-dir <path>]   list stashed torches (this repo, or --all across repos); --json prints every stash with its body (--all: one row per saved torch, with its project)
       --prune   accepted and ignored; saved torches have no index to prune
-  ${prog} stash rename <slug> <title> [--json] [--stash-dir <path>]   retitle a stashed torch (--title <text> in place of the positional title; --json prints {ok, name, title})
-  ${prog} stash import-legacy [--json]   copy <project>/.engram/stash/*.md (this project, and every project in the old stash index) into the saved folder; originals stay, identical files are skipped, a name clash with different content is reported and not overwritten
+  ${prog} stash rename <slug> <title> [--json] [--stash-dir <path>]   retitle a stashed torch; the slug may be a unique substring, an ambiguous one is refused (--title <text> in place of the positional title; --json prints {ok, name, title})
   ${prog} stash prune [--apply]      delete finished chain-done stashes (open and blocked threads stay)
   ${prog} stash prune --blocked [--apply]   move chain-blocked stashes to <config>/torch/retired/<project folder name>/ when the tracker.command tracker reports every ref in ## Where settled (dry-run default; unknown, nothing named, or a malformed reply = keep; refuses while stash.blocked_retire_* config keys remain)`,
   },

@@ -15,7 +15,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const spec = readFileSync(join(here, "..", "SPEC.md"), "utf8");
 const prepareDir = join(here, "..", "skills", "prepare");
 const prepareSkill = readFileSync(join(prepareDir, "SKILL.md"), "utf8");
-const chainMode = readFileSync(join(prepareDir, "references", "chain-mode.md"), "utf8");
 const torchSource = readFileSync(join(here, "..", "lib", "torch.mjs"), "utf8");
 const NO_ROOT_OVERRIDE = { ENGRAM_ROOT: "" };
 const FAKE_CONFIG_DIR = "/fake/claude-config";
@@ -103,12 +102,6 @@ test("SPEC lists every heading of the prepare template, in its order", () => {
   const headings = headingsIn(shape[1]);
   assert.ok(headings.includes("Next"));
   assertListedInOrder("prepare template", headings);
-});
-
-test("SPEC lists the chain-mode headings in their order", () => {
-  const block = /````\n([\s\S]*?)\n````/.exec(chainMode);
-  assert.ok(block, "shape block not found in chain-mode.md");
-  assertListedInOrder("chain-mode.md", headingsIn(block[1]));
 });
 
 test("SPEC lists the headings renderDraft emits, in its order", () => {
