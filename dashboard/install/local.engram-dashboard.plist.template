@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>local.engram-dashboard</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@HOME@/.local/bin/dashboard</string>
+    <string>dashboard</string>
+    <string>--always-on</string>
+    <string>--no-open</string>
+    <string>--port</string>
+    <string>4747</string>
+    <string>--bind</string>
+    <string>127.0.0.1</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>@HOME@/.local/bin:@NODE_DIR@:@CLAUDE_DIR@:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>@HOME@</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/engram-dashboard.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/engram-dashboard.log</string>
+</dict>
+</plist>

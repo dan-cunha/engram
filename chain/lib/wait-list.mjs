@@ -6,10 +6,13 @@ export const IN_PANE_PARK_LISTS = {
   park_verbs: [
     "push", "pushes", "pushed", "pushing",
     ...withTenses(["deploy", "redeploy", "re-deploy"]),
-    "publish", "publishes", "published", "publishing",
     "ship", "ships", "shipped", "shipping",
   ],
   park_release_verbs: ["release", "releases", "released", "releasing"],
+  park_publish_verbs: ["publish", "publishes", "published", "publishing"],
+  park_publish_local_objects: [
+    ...withPlurals(["report", "page", "finding", "artifact", "doc", "document", "deck", "dashboard", "proposal"]), "summary", "summaries", "writeup", "write-up",
+  ],
   park_send_verbs: [
     "post", "send", "publish", "upload", "submit", "share", "announce", "notify", "email", "e-mail", "message", "dm", "ping", "forward", "reply", "replies", "respond", "comment",
   ],
@@ -46,7 +49,7 @@ export const inPaneWaitingActsText = ({ user_name: name, user_subject_pronoun: t
 export const HEADLESS_DENY_LIST = [
   "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * +*)", "Bash(git push * -f*)", "Bash(git push * --force*)", "Bash(git push *--delete*)", "Bash(git push -d*)", "Bash(git push * -d*)","Bash(git reset --hard*)", "Bash(git clean*)", "Bash(brew *)", "Bash(sudo *)",
   "Bash(reboot*)", "Bash(shutdown*)", "Bash(pmset*)", "Bash(rm -rf*)",
-  "Bash(torch stash*)", "Bash(torch resume*)", "Bash(engram stash*)", "Bash(engram torch stash*)", "Bash(engram torch resume*)", "Bash(engram resume*)",
+  "Bash(torch stash*)", "Bash(torch resume*)", "Bash(engram stash*)", "Bash(engram torch stash*)", "Bash(engram torch resume*)", "Bash(engram resume*)", "Bash(dashboard stash*)", "Bash(dashboard torch stash*)", "Bash(dashboard torch resume*)", "Bash(dashboard resume*)",
   "Bash(*skills/capture/save.mjs*)",
   "Bash(claude *)", "AskUserQuestion",
 ];

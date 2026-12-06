@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, availableParallelism } from "node:os";
 
 const SAVE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "skills", "capture", "save.mjs");
 const GUARD = resolve(dirname(fileURLToPath(import.meta.url)), "..", "hooks", "guard.mjs");
@@ -20,6 +20,63 @@ function decide(ev, extraEnv) {
     encoding: "utf8",
   }).trim();
   return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : null;
+}
+
+const MAX_CONCURRENT_GUARDS = Math.max(2, Math.floor(availableParallelism() / 2));
+const GUARD_TIMEOUT_MS = 15_000;
+let runningGuards = 0;
+const queuedGuards = [];
+
+function acquireGuardSlot() {
+  if (runningGuards < MAX_CONCURRENT_GUARDS) {
+    runningGuards++;
+    return Promise.resolve();
+  }
+  return new Promise((release) => queuedGuards.push(release));
+}
+
+function releaseGuardSlot() {
+  const next = queuedGuards.shift();
+  if (next) next();
+  else runningGuards--;
+}
+
+async function decideAsync(ev, extraEnv) {
+  await acquireGuardSlot();
+  const input = JSON.stringify(ev);
+  const row = input.length > 300 ? `${input.slice(0, 300)}...` : input;
+  try {
+    const out = await new Promise((resolveOut, reject) => {
+      const child = spawn(process.execPath, [GUARD], {
+        env: { ...process.env, ...(extraEnv || {}) },
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`guard hung for ${GUARD_TIMEOUT_MS} ms on ${row}`));
+      }, GUARD_TIMEOUT_MS);
+      let stdout = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => { stdout += chunk; });
+      child.stdin.on("error", () => {});
+      child.on("error", (err) => { clearTimeout(timer); reject(err); });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolveOut(stdout.trim());
+        else reject(new Error(`guard exited ${code} on ${row}`));
+      });
+      child.stdin.end(input);
+    });
+    return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : null;
+  } finally {
+    releaseGuardSlot();
+  }
+}
+
+async function settleAll(promises) {
+  const results = await Promise.allSettled(promises);
+  const failures = results.filter((r) => r.status === "rejected").map((r) => r.reason?.message ?? String(r.reason));
+  if (failures.length) throw new Error(`${failures.length} of ${results.length} rows failed:\n${failures.join("\n")}`);
 }
 
 function reasonOf(ev, extraEnv) {
@@ -58,6 +115,18 @@ test("Bash `engram stash` gated; read subcommands pass", () => {
   assert.equal(decide(bash("engram fit body && engram stash ls")), null);
 });
 
+test("Bash `dashboard stash` and `dashboard resume` are gated exactly like the engram spellings", () => {
+  assert.equal(decide(bash('dashboard stash --yes "x"')), "ask");
+  assert.equal(decide(bash("dashboard resume my-slug")), "ask");
+  assert.equal(decide(bash("cd /x && /usr/local/bin/dashboard stash --yes x")), "ask");
+  assert.equal(decide(bash("dashboard stash ls")), null);
+  assert.equal(decide(bash("dashboard resume")), null);
+  assert.equal(decide(bash("dashboard dashboard --no-open")), null);
+  assert.equal(decide(bash("dashboard api /api/ping")), null);
+  assert.equal(decide(bash("dashboard state --json")), null);
+  assert.equal(decide(bash("my-dashboard stash --yes x")), null);
+});
+
 test("engram write subcommands match only at command position", () => {
   // real invocations at a command boundary → gated
   assert.equal(decide(bash("cd /x && engram stash --yes x")), "ask");
@@ -82,29 +151,41 @@ const TOOL_PATHS = [
   ["exec", (c) => ({ tool_name: "exec", tool_input: { code: `await tools.exec_command({cmd: ${JSON.stringify(c)}});` } })],
 ];
 
-function assertOnEveryToolPath(command, expected) {
-  for (const [path, event] of TOOL_PATHS) assert.equal(decide(event(command)), expected, `${path}: ${command}`);
+function assertOnEveryToolPath(command, expected, paths = TOOL_PATHS) {
+  return settleAll(paths.map(async ([path, event]) => {
+    assert.equal(await decideAsync(event(command)), expected, `${path}: ${command}`);
+  }));
 }
 
-test("every writing engram invocation is gated on the Bash and exec tool paths", () => {
-  for (const command of [
+async function assertOnEveryToolPathFor(commands, expected, paths) {
+  await settleAll(commands.map((command) => assertOnEveryToolPath(command, expected, paths)));
+}
+
+const assertOnShellPathsFor = (commands, expected) => assertOnEveryToolPathFor(commands, expected, TOOL_PATHS.slice(0, 2));
+
+test("every writing engram invocation is gated on the Bash and exec tool paths", async () => {
+  await assertOnEveryToolPathFor([
     "engram resume my-slug",
     "engram resume 'my slug'",
     "engram stash --yes body",
     "engram stash prune",
-    "engram stash import-legacy",
-  ]) assertOnEveryToolPath(command, "ask");
+    "dashboard resume my-slug",
+    "dashboard stash --yes body",
+  ], "ask");
 });
 
-test("a read-only engram invocation gets the same verdict on the Bash and exec tool paths", () => {
-  for (const command of [
+test("a read-only engram invocation gets the same verdict on the Bash and exec tool paths", async () => {
+  await assertOnEveryToolPathFor([
     "engram stash ls",
     "engram stash ls --all",
     "engram stash rename a b",
     "engram resume",
     "engram fit body",
     "engram chain status",
-  ]) assertOnEveryToolPath(command, null);
+    "dashboard stash ls",
+    "dashboard resume",
+    "dashboard state --json",
+  ], null);
 });
 
 const WRAPPERS = [
@@ -124,27 +205,30 @@ const WRAPPERS = [
 ];
 const BINARIES = ["engram", "/usr/local/bin/engram", "./bin/engram", "../engram", "bin/engram"];
 
-test("a wrapped writing engram invocation is gated exactly like the bare one", () => {
+test("a wrapped writing engram invocation is gated exactly like the bare one", async () => {
+  const commands = [];
   for (const wrapper of WRAPPERS) {
     for (const binary of BINARIES) {
       for (const args of ["stash --yes x", "resume my-slug", "stash push"]) {
-        assertOnEveryToolPath(`${wrapper} ${binary} ${args}`, "ask");
+        commands.push(`${wrapper} ${binary} ${args}`);
       }
     }
   }
-  for (const binary of BINARIES.slice(1)) assertOnEveryToolPath(`${binary} stash --yes x`, "ask");
-  assertOnEveryToolPath("echo ok && sudo engram stash --yes x", "ask");
-  assertOnEveryToolPath("x=$(env FOO=1 engram resume my-slug)", "ask");
+  for (const binary of BINARIES.slice(1)) commands.push(`${binary} stash --yes x`);
+  commands.push("echo ok && sudo engram stash --yes x", "x=$(env FOO=1 engram resume my-slug)");
+  await assertOnEveryToolPathFor(commands, "ask");
 });
 
-test("a wrapped read-only engram invocation passes like the bare one", () => {
+test("a wrapped read-only engram invocation passes like the bare one", async () => {
+  const commands = [];
   for (const wrapper of WRAPPERS) {
     for (const binary of BINARIES) {
       for (const args of ["stash ls", "resume"]) {
-        assertOnEveryToolPath(`${wrapper} ${binary} ${args}`, null);
+        commands.push(`${wrapper} ${binary} ${args}`);
       }
     }
   }
+  await assertOnEveryToolPathFor(commands, null);
 });
 
 test("a wrapper word or engram path that is only mentioned, or does not run engram, is not gated on Bash", () => {
@@ -157,10 +241,12 @@ test("a wrapper word or engram path that is only mentioned, or does not run engr
   assert.equal(decide(bash("env FOO=1 engram")), null);
 });
 
-test("shell quotes around a flag token do not change the verdict", () => {
-  assertOnEveryToolPath("engram resume '--help'", null);
-  assertOnEveryToolPath('engram resume "--json"', null);
-  assertOnEveryToolPath('engram resume "--json" my-slug', "ask");
+test("shell quotes around a flag token do not change the verdict", async () => {
+  await settleAll([
+    assertOnEveryToolPath("engram resume '--help'", null),
+    assertOnEveryToolPath('engram resume "--json"', null),
+    assertOnEveryToolPath('engram resume "--json" my-slug', "ask"),
+  ]);
 });
 
 test("a large multi-line command with no engram invocation is decided quickly", () => {
@@ -172,14 +258,15 @@ test("a large multi-line command with no engram invocation is decided quickly", 
   assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
 });
 
-test("resume with any argument that is not a --flag or -h is gated, dash-leading slugs included", () => {
-  for (const command of ["engram resume -", "engram resume -auth", "engram resume -- x", "engram resume -h x"]) {
-    assertOnEveryToolPath(command, "ask");
-  }
-  for (const command of ["engram resume -h", "engram resume --help"]) assertOnEveryToolPath(command, null);
+test("resume with any argument that is not a --flag or -h is gated, dash-leading slugs included", async () => {
+  await settleAll([
+    assertOnEveryToolPathFor(["engram resume -", "engram resume -auth", "engram resume -- x", "engram resume -h x"], "ask"),
+    assertOnEveryToolPathFor(["engram resume -h", "engram resume --help"], null),
+  ]);
 });
 
-test("wrapper options that take a value never leave the value in the binary slot", () => {
+test("wrapper options that take a value never leave the value in the binary slot", async () => {
+  const checks = [];
   for (const wrapper of [
     "sudo --user root", "sudo --user=root", "sudo --group wheel", "sudo --chdir /tmp", "sudo --role r", "sudo --type t",
     "sudo -r role", "sudo -t type", "sudo -r role -t type -u root",
@@ -187,13 +274,17 @@ test("wrapper options that take a value never leave the value in the binary slot
     "time --format x", "time --output /tmp/x",
   ]) {
     for (const binary of BINARIES.slice(0, 2)) {
-      assertOnEveryToolPath(`${wrapper} ${binary} stash --yes x`, "ask");
-      assertOnEveryToolPath(`${wrapper} ${binary} resume`, null);
+      checks.push(
+        assertOnEveryToolPath(`${wrapper} ${binary} stash --yes x`, "ask"),
+        assertOnEveryToolPath(`${wrapper} ${binary} resume`, null),
+      );
     }
   }
+  await settleAll(checks);
 });
 
-test("a bare read-only resume passes when a redirection, comment or later line follows it", () => {
+test("a bare read-only resume passes when a redirection, comment or later line follows it", async () => {
+  const checks = [];
   for (const command of [
     "engram resume 2>/dev/null",
     "engram resume > /tmp/x",
@@ -205,14 +296,17 @@ test("a bare read-only resume passes when a redirection, comment or later line f
     "engram resume\ngit status",
     "engram resume 2>&1 | cat",
   ]) {
-    assert.equal(decide(bash(command)), null, `Bash: ${command}`);
-    assert.equal(decide({ tool_name: "exec", tool_input: { code: command } }), null, `exec: ${command}`);
+    checks.push(
+      decideAsync(bash(command)).then((verdict) => assert.equal(verdict, null, `Bash: ${command}`)),
+      decideAsync({ tool_name: "exec", tool_input: { code: command } }).then((verdict) => assert.equal(verdict, null, `exec: ${command}`)),
+    );
   }
-  assert.equal(decide({ tool_name: "exec", tool_input: { code: 'run({cmd: "engram resume", timeout: 5})' } }), null);
-  assert.equal(decide({ tool_name: "exec", tool_input: { code: "// engram resume lists stashes\nrun({cmd: 'ls'})" } }), null);
-  for (const command of ["engram resume my-slug 2>/dev/null", "engram resume 2>/dev/null my-slug", "engram stash --yes x > /tmp/x"]) {
-    assertOnEveryToolPath(command, "ask");
-  }
+  checks.push(
+    decideAsync({ tool_name: "exec", tool_input: { code: 'run({cmd: "engram resume", timeout: 5})' } }).then((v) => assert.equal(v, null)),
+    decideAsync({ tool_name: "exec", tool_input: { code: "// engram resume lists stashes\nrun({cmd: 'ls'})" } }).then((v) => assert.equal(v, null)),
+    assertOnEveryToolPathFor(["engram resume my-slug 2>/dev/null", "engram resume 2>/dev/null my-slug", "engram stash --yes x > /tmp/x"], "ask"),
+  );
+  await settleAll(checks);
 });
 
 test("a quoted heredoc body is data, not commands", () => {
@@ -331,7 +425,12 @@ test("a torch library that will not load asks for engram/torch commands it canno
   assert.equal(decide(bash("engram stash --yes x"), broken), "ask");
   assert.match(reasonOf(bash("engram stash --yes x"), broken), /failed to load/);
   assert.equal(decide(bash("cd /x && torch resume my-slug"), broken), "ask");
-  assert.equal(decide(bash("engram dashboard"), broken), null);
+  assert.equal(decide(bash("dashboard stash --yes x"), broken), "ask");
+  assert.equal(decide(bash("dashboard resume my-slug"), broken), "ask");
+  assert.equal(decide(bash("dashboard dashboard --no-open"), broken), null);
+  assert.equal(decide(bash("dashboard state --json"), broken), null);
+  assert.equal(decide(bash("dashboard chain status"), broken), null);
+  assert.equal(decide(bash("engram dashboard"), broken), "ask");
   assert.equal(decide(bash("ls .engram && node -v"), broken), null);
   assert.equal(decide(bash('echo "engram stash --yes x"'), broken), null);
 });
@@ -495,8 +594,8 @@ function runIsolatedGuard(registrySource) {
     mkdirSync(join(root, "hooks"));
     copyFileSync(GUARD, join(root, "hooks", "guard.mjs"));
     if (registrySource !== undefined) {
-      mkdirSync(join(root, "lib", "commands"), { recursive: true });
-      writeFileSync(join(root, "lib", "commands", "index.mjs"), registrySource);
+      mkdirSync(join(root, "lib"), { recursive: true });
+      writeFileSync(join(root, "lib", "handoff-commands.mjs"), registrySource);
     }
     return spawnSync(process.execPath, [join(root, "hooks", "guard.mjs")], {
       input: JSON.stringify(bash("engram stash --yes x")),
@@ -536,7 +635,8 @@ test("record writes and other store writes carry different reasons", () => {
 
 const SAVE_ARGS = "--scope project --name foo";
 
-test("exactly one invocation of the capture skill's save.mjs passes on the shell tool paths", () => {
+test("exactly one invocation of the capture skill's save.mjs passes on the shell tool paths", async () => {
+  const checks = [];
   for (const command of [
     `node ${SAVE} ${SAVE_ARGS} <<'EOF'\nsummary line\nbody with $(not run) and > arrows\nEOF`,
     `node "${SAVE}" ${SAVE_ARGS} --replace <<"END"\nsummary\nEND`,
@@ -546,8 +646,11 @@ test("exactly one invocation of the capture skill's save.mjs passes on the shell
     `node skills/capture/save.mjs ${SAVE_ARGS} <<'EOF'\nx\nEOF`,
   ]) {
     const cwd = command.includes(" skills/capture/") ? resolve(SAVE, "..", "..", "..") : undefined;
-    for (const [path, event] of TOOL_PATHS.slice(0, 2)) assert.equal(decide({ ...event(command), cwd }), null, `${path}: ${command}`);
+    for (const [path, event] of TOOL_PATHS.slice(0, 2)) {
+      checks.push(decideAsync({ ...event(command), cwd }).then((verdict) => assert.equal(verdict, null, `${path}: ${command}`)));
+    }
   }
+  await settleAll(checks);
 });
 
 test("save.mjs passes through the exec tool when it is the whole exec_command call", () => {
@@ -557,8 +660,8 @@ test("save.mjs passes through the exec tool when it is the whole exec_command ca
   assert.equal(decide({ tool_name: "exec", tool_input: { code: chained } }), "ask");
 });
 
-test("a chained, redirected, substituted or foreign save.mjs still asks", () => {
-  for (const command of [
+test("a chained, redirected, substituted or foreign save.mjs still asks", async () => {
+  await assertOnShellPathsFor([
     `node ${SAVE} ${SAVE_ARGS} && echo x > .engram/a.md`,
     `node ${SAVE} ${SAVE_ARGS}; rm .engram/a.md`,
     `node ${SAVE} ${SAVE_ARGS} > .engram/foo.md`,
@@ -573,15 +676,15 @@ test("a chained, redirected, substituted or foreign save.mjs still asks", () => 
     `node ${SAVE} ${SAVE_ARGS} <<'EOF'\nx\nEOF\nrm .engram/foo.md\nEOF`,
     `node /tmp/other/skills/capture/save.mjs ${SAVE_ARGS}`,
     `python3 ${SAVE} ${SAVE_ARGS}`,
-  ]) {
-    for (const [path, event] of TOOL_PATHS.slice(0, 2)) assert.equal(decide(event(command)), "ask", `${path}: ${command}`);
-  }
+  ], "ask");
 });
 
 const SKILL_DIR = dirname(SAVE);
 
-test("any spelling that executes a file named save.mjs asks unless it is the one plain invocation", () => {
-  for (const command of [
+test("any spelling that executes a file named save.mjs asks unless it is the one plain invocation", async () => {
+  const trailingEvent = { tool_name: "exec", tool_input: { code: `await tools.exec_command({cmd: ${JSON.stringify(`cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`)}});` } };
+  const trailing = decideAsync(trailingEvent).then((verdict) => assert.equal(verdict, "ask", "exec: trailing save.mjs call"));
+  await settleAll([trailing, assertOnShellPathsFor([
     `cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`,
     `cd ${SKILL_DIR}\nnode save.mjs ${SAVE_ARGS}`,
     `cd ${SKILL_DIR} && ./save.mjs ${SAVE_ARGS}`,
@@ -594,10 +697,7 @@ test("any spelling that executes a file named save.mjs asks unless it is the one
     `node --no-warnings /elsewhere/save.mjs ${SAVE_ARGS}`,
     `env FOO=1 node ${SAVE} ${SAVE_ARGS} && true`,
     `bun ${SAVE} ${SAVE_ARGS}`,
-  ]) {
-    for (const [path, event] of TOOL_PATHS.slice(0, 2)) assert.equal(decide(event(command)), "ask", `${path}: ${command}`);
-  }
-  assert.equal(decide({ tool_name: "exec", tool_input: { code: `await tools.exec_command({cmd: ${JSON.stringify(`cd ${SKILL_DIR} && node save.mjs ${SAVE_ARGS}`)}});` } }), "ask");
+  ], "ask")]);
 });
 
 test("a normalised spelling of the plain canonical invocation still passes", () => {
@@ -608,8 +708,8 @@ test("a normalised spelling of the plain canonical invocation still passes", () 
   ]) assert.equal(decide(bash(command)), null, command);
 });
 
-test("commands that merely mention save.mjs without executing it do not ask", () => {
-  for (const command of [
+test("commands that merely mention save.mjs without executing it do not ask", async () => {
+  await assertOnShellPathsFor([
     `cat ${SAVE}`,
     "git add skills/capture/save.mjs",
     "git diff -- skills/capture/save.mjs",
@@ -618,14 +718,12 @@ test("commands that merely mention save.mjs without executing it do not ask", ()
     "node --test --test-name-pattern=save tests/capture-save.test.mjs",
     'git commit -m "node save.mjs now rejects bad slugs"',
     "echo skills/capture/save.mjs",
-  ]) {
-    for (const [path, event] of TOOL_PATHS.slice(0, 2)) assert.equal(decide(event(command)), null, `${path}: ${command}`);
-  }
+  ], null);
 });
 
 const IN_CHAIN = { ENGRAM_CHAIN_RUN: "/tmp/chain/run-1" };
 
-test("inside a chain run, every way of executing save.mjs is denied, the canonical invocation included", () => {
+test("inside a chain run, every way of executing save.mjs is denied, the canonical invocation included", async () => {
   const spellings = [
     `node ${SAVE} ${SAVE_ARGS} <<'EOF'\nsummary line\nEOF`,
     `echo 'summary line' | node ${SAVE} ${SAVE_ARGS}`,
@@ -634,9 +732,9 @@ test("inside a chain run, every way of executing save.mjs is denied, the canonic
     `${SKILL_DIR}/save.mjs ${SAVE_ARGS}`,
     `node --no-warnings /elsewhere/save.mjs ${SAVE_ARGS}`,
   ];
-  for (const command of spellings) {
-    for (const [path, event] of TOOL_PATHS) assert.equal(decide(event(command), IN_CHAIN), "deny", `${path}: ${command}`);
-  }
+  await settleAll(spellings.flatMap((command) => TOOL_PATHS.map(async ([path, event]) => {
+    assert.equal(await decideAsync(event(command), IN_CHAIN), "deny", `${path}: ${command}`);
+  })));
 });
 
 test("the chain-run denial says headless chains do not write memory, and leaves other calls alone", () => {

@@ -104,12 +104,12 @@ A saved torch is `---`, frontmatter lines, `---`, then the body. Each frontmatte
 - `name` (always): the file name without `.md`. Lowercase letters and digits joined by `-`, at most 6 words, from the `--name` flag, else the title; `note` if empty. If a file of that name already belongs to a different project, `-<first 6 hex of sha1(project)>` is appended.
 - `scope` (always): `project`.
 - `last_verified` (always): `YYYY-MM-DD`, the day it was saved (UTC). Retitling keeps it when the file has one; a file without it gets the retitling day.
-- `ttl` (always): `30d`.
+- `ttl` (always): `30d`. Written only; no reader parses it.
 - `project` (always on a new save): absolute project root. Retitling a file that had none writes none.
 - `run` (optional): the chain run key, written only when given.
 - `kind` (optional): written only when given. `chain-done` marks a finished chain.
 
-When a field is missing, readers use: `name` = file name, `title` = `name`, `scope` = `project`, `ttl` = `30d`, `last_verified` = none, `project` = none.
+When a field is missing, readers use: `name` = file name, `title` = `name`, `scope` = `project`, `last_verified` = none, `project` = none.
 
 ## Config
 

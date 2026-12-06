@@ -1,4 +1,4 @@
-// The tracker contract: engram runs `tracker.command <verb>` and reads JSON; an adapter such as the gitlab-jira one in engram speaks GitLab and Jira. Run: node --test tests/
+// The tracker contract: engram runs `tracker.command <verb>` and reads JSON; an adapter such as the gitlab-jira one in dashboard speaks GitLab and Jira. Run: node --test tests/
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from "node:fs";

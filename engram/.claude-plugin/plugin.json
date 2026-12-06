@@ -8,5 +8,5 @@
   "repository": "https://github.com/dan-cunha/engram",
   "homepage": "https://github.com/dan-cunha/engram",
   "keywords": ["memory", "context", "handoff", "learning", "context-management"],
-  "dependencies": ["torch", "chain"]
+  "dependencies": ["torch"]
 }

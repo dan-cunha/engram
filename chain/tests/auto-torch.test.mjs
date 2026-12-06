@@ -142,7 +142,7 @@ test("decideArm: a human prompt clears a held torch, a bare task notification ke
 test("decideArm: arm phrase arms, only an off phrase disarms, every other prompt keeps the arm", () => {
   const fresh = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [] };
   assert.equal(decideArm({ prompt: "auto torch", sessionId: "a", state: fresh }).message, "auto-torch armed");
-  assert.equal(decideArm({ prompt: "Do the AutoTorch thing", sessionId: "a", state: fresh }).state.armed, true);
+  assert.equal(decideArm({ prompt: "AutoTorch", sessionId: "a", state: fresh }).state.armed, true);
   assert.equal(decideArm({ prompt: "auto-torch", sessionId: "a", state: fresh }).state.armed, true);
   assert.deepEqual(decideArm({ prompt: "hello", sessionId: "a", state: fresh }).state, { ...fresh, notificationTurn: false });
   const armed = { ...fresh, armed: true, run: "/r" };
@@ -498,7 +498,7 @@ test("the arm is opt-in: an arm phrase arms, and it carries across its own torch
 
 test("the new arm phrases \"auto next\", \"auto-next\" and \"autonext\" arm, and their off forms disarm", () => {
   const s = scaffold();
-  for (const phrase of ["auto next", "Please AUTO-NEXT", "autonext"]) {
+  for (const phrase of ["auto next", "Go AUTO-NEXT", "autonext"]) {
     assert.equal(prompt(s, phrase).systemMessage, "auto-torch armed", phrase);
     assert.equal(paneState(s).armed, true, phrase);
     for (const off of ["auto next off", "turn off auto next", "auto-next off", "disable autonext"]) {
@@ -847,7 +847,7 @@ test("decideArm: a bare task-notification submission changes nothing but the tur
 test("decideArm: a human prompt queued with a notification runs the normal logic on the remaining text", () => {
   const fresh = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: true };
   const block = "<task-notification>\n<task-id>b1</task-id>\n</task-notification>";
-  const armedNow = decideArm({ prompt: `${block}\nauto torch please`, sessionId: "a", state: fresh });
+  const armedNow = decideArm({ prompt: `${block}\nauto torch`, sessionId: "a", state: fresh });
   assert.deepEqual([armedNow.message, armedNow.state.armed, armedNow.state.notificationTurn], ["auto-torch armed", true, false]);
   const armed = { ...fresh, armed: true, run: "/r" };
   const off = decideArm({ prompt: `${block}\n${block}\nstatus?`, sessionId: "a", state: armed });

@@ -5,7 +5,7 @@ description: Use when the user marks a fact "always", "every time", or "stop for
 
 # engram capture
 
-Memory is plain record files, one per fact, listed in each store's `INDEX.md`. The `# engram` block in session context shows both indexes (`## global`, `## project`).
+Memory is plain record files, one per fact, listed in each store's `INDEX.md`. The `# engram` block in session context shows both indexes; each heading names the store's record folder (`## global — <absolute folder>/<name>.md; open if its line is relevant`, and the same for `## project`).
 
 1. Dupe check first: compare the fact against the index lines in the `# engram` block.
 2. Propose to the user, once: a new record, or, if an existing record covers the same fact, a replacement of it (same name, `--replace`). Give name (kebab-case slug), scope (`global` or `project`), one-line summary (200 characters at most; the script refuses longer), short body. Wait for an explicit yes. Never write without it.

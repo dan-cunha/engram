@@ -77,6 +77,7 @@ Put `bin/lane` on your PATH by symlinking `<plugin dir>/bin/lane` into a directo
 | Var | Default | Effect |
 |---|---|---|
 | `LANE_RULES_DIR` | `<plugin>/rules` | Read rules from elsewhere. Reads only. |
+| `LANE_STYLE_DIR` | `<plugin>/output-styles` | Write the built style elsewhere. The folder must exist and must not be the rules folder. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `lane status` looks for `settings.json`. |
 
 Node 18+, no dependencies, `node:` builtins only. `npm test` → `node --test tests/*.test.mjs`.
