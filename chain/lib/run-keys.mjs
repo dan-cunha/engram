@@ -10,13 +10,18 @@ const splitKey = (key) => {
   return at < 0 ? null : { slug: key.slice(0, at), run: key.slice(at + 1) };
 };
 
+const withoutKey = (slug) => slug.replace(/-[0-9a-f]{8}$/, "");
+
 export function sameRunKey(storedKey, currentKey) {
   if (storedKey === currentKey) return true;
   const stored = splitKey(storedKey);
   const current = splitKey(currentKey);
-  return Boolean(stored && current && stored.run === current.run && stored.slug === current.slug.replace(/-[0-9a-f]{8}$/, ""));
+  if (!stored || !current || stored.run !== current.run) return false;
+  const [a, b] = [stored.slug, current.slug];
+  return withoutKey(a) === withoutKey(b) || a === withoutKey(b) || withoutKey(a) === b;
 }
 
+export const slugOfKey = (key) => splitKey(key)?.slug ?? null;
 export function generationFile(n, kind) {
   if (!Object.hasOwn(GENERATION_SUFFIX, kind)) throw new Error(`unknown generation file kind: ${kind}`);
   return `gen-${n}${GENERATION_SUFFIX[kind]}`;

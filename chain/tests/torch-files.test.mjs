@@ -75,6 +75,34 @@ test("clearing a run keyed by its project folder drops a torch saved under the b
   done(w);
 });
 
+test("clearing a run drops a torch saved under an earlier project key of the same folder name, in the run's own saved folder", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  const earlier = saveTorch(w.proj, { name: "earlier", title: "earlier", body: "# e\n", run: `${basename(w.proj)}-aaaa1111/${stamp}` });
+  clearRun(dir);
+  assert.equal(existsSync(earlier), false);
+  done(w);
+});
+
+test("clearing a run never drops another project's torch that only matches by project folder name", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  const other = join(w.base, "other", basename(w.proj));
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const bare = saveTorch(other, { name: "bare", title: "bare", body: "# b\n", run: `${basename(w.proj)}/${stamp}` });
+  const keyedElsewhere = saveTorch(other, { name: "keyed", title: "keyed", body: "# k\n", run: `${basename(w.proj)}-aaaa1111/${stamp}` });
+  const exact = saveTorch(other, { name: "exact", title: "exact", body: "# x\n", run: runKey(dir) });
+  clearRun(dir);
+  assert.equal(existsSync(bare), true);
+  assert.equal(existsSync(keyedElsewhere), true);
+  assert.equal(existsSync(exact), false, "an exact key match is dropped wherever it is");
+  done(w);
+});
+
 test("same-named projects save to separate folders, and chain writes where the torch CLI writes", { skip }, () => {
   const w = world();
   const other = join(w.base, "other", basename(w.proj));

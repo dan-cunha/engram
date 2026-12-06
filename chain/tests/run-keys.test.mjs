@@ -18,8 +18,11 @@ test("sameRunKey: a different stamp or a different project name is a different r
   assert.equal(sameRunKey(`other/${STAMP}`, `site-1a2b3c4d/${STAMP}`), false);
 });
 
-test("sameRunKey: only the current key may carry the suffix", () => {
-  assert.equal(sameRunKey(`site-1a2b3c4d/${STAMP}`, `site/${STAMP}`), false);
+test("sameRunKey: two keyed slugs of one project folder name, hashes apart, name the same run", () => {
+  assert.equal(sameRunKey(`site-1a2b3c4d/${STAMP}`, `site-5e6f7a8b/${STAMP}`), true);
+  assert.equal(sameRunKey(`site-1a2b3c4d/${STAMP}`, `site/${STAMP}`), true);
+  assert.equal(sameRunKey(`site-1a2b3c4d/${STAMP}`, `other-5e6f7a8b/${STAMP}`), false);
+  assert.equal(sameRunKey(`site-1a2b3c4d/${STAMP}`, "site-5e6f7a8b/20261201-090001"), false);
 });
 
 test("sameRunKey: a project name that itself ends in eight hex digits loses only the last suffix", () => {

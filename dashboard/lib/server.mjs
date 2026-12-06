@@ -80,8 +80,9 @@ function writeEngram(cwd, args, input = "") {
 
 async function dropRunStashes(serverCwd, key) {
   const cwd = existingDir(serverCwd);
+  const { sameRunKey, slugOfKey } = globalThis.EngramRuns;
   for (const s of await runEngram(cwd, ["stash", "ls", "--all", "--json"])) {
-    if (globalThis.EngramRuns.sameRunKey(s.run, key)) await writeEngram(cwd, ["resume", "--json", `--stash-dir=${s.store}`, s.name]);
+    if (s.run === key || (basename(s.store) === slugOfKey(key) && sameRunKey(s.run, key))) await writeEngram(cwd, ["resume", "--json", `--stash-dir=${s.store}`, s.name]);
   }
 }
 
