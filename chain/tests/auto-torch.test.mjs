@@ -497,7 +497,7 @@ test("the arm is opt-in: an arm phrase arms, and it carries across its own torch
 
 test("the new arm phrases \"auto next\", \"auto-next\" and \"autonext\" arm, and their off forms disarm", () => {
   const s = scaffold();
-  for (const phrase of ["auto next", "Go, AUTO-NEXT", "autonext"]) {
+  for (const phrase of ["auto next", "Go AUTO-NEXT", "autonext"]) {
     assert.equal(prompt(s, phrase).systemMessage, "auto-torch armed", phrase);
     assert.equal(paneState(s).armed, true, phrase);
     for (const off of ["auto next off", "turn off auto next", "auto-next off", "disable autonext"]) {
@@ -588,7 +588,7 @@ test("a non-auto pend does not carry the arm even when the pane is armed", () =>
 
 test("the arm survives two handoffs, each recorded in one run dir; an ordinary human prompt keeps the arm and the off phrase disarms", () => {
   const s = scaffold();
-  assert.equal(prompt(s, "auto torch, please").systemMessage, "auto-torch armed");
+  assert.equal(prompt(s, "auto torch please").systemMessage, "auto-torch armed");
   assert.match(stop(s, `Done.\n\n${NEXT}`).reason, /torch:torch/);
 
   pend(s, "s1");

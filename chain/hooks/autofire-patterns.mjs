@@ -70,13 +70,20 @@ export function outwardActPattern(policy) {
 export function armPatterns(policy) {
   const alternatives = policy.arm_phrases.map((word) => AUTOFIRE_DEFAULTS.arm_phrases.includes(word) ? escapeRegExp(word) : literalWithFlexibleSpaces(word));
   const phrase = alternatives.length ? `(?:${alternatives.join("|")})` : "(?!)";
-  const lead = "(?:(?:turn\\s+on|enable)\\s+)?";
-  const trailing = "[\\s.!,;:]*";
-  const ownLine = `^[ \\t]*${lead}${phrase}[ \\t.!,;:]*$`;
-  const opening = `(?<![\\s\\S])\\s*${lead}${phrase}(?:\\s*[,:;.]|\\s+-|\\s*\\n|\\s+(?:and|then)\\s+\\S)`;
-  const closing = `(?:[,;:.!]\\s*|\\n\\s*|\\s-\\s+|\\b(?:and|then)\\s+)${lead}${phrase}${trailing}(?![\\s\\S])`;
+  const commandLine = new RegExp(
+    `^(?:(?:turn\\s+on|enable|go|ok|okay|yes|please)\\s+)?${phrase}(?:\\s+(?:on|now|please|go))?[.!]*(?:\\s*,\\s*(?:go|proceed|continue|do\\s+it)[.!]*)?$`,
+    "i",
+  );
   return {
-    arm: new RegExp(`${ownLine}|${opening}|${closing}`, "im"),
+    arm: {
+      test: (text) => {
+        const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+        if (!lines.length) return false;
+        const [first, last] = [lines[0], lines[lines.length - 1]];
+        if (first.endsWith("?") || last.endsWith("?")) return false;
+        return commandLine.test(first) || commandLine.test(last);
+      },
+    },
     off: new RegExp(
       `(?<!\\w)(?:(?:turn\\s+)?(?:off|disable|stop)\\s+${phrase}(?!\\w)|turn\\s+${phrase}\\s+off\\b|${phrase}[\\s:-]*(?:off|disable[ds]?)\\b|${phrase}[\\s:-]*stop\\s*[.!]*\\s*$)`,
       "i",

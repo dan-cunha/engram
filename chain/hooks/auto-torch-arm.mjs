@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// UserPromptSubmit hook: Next auto-fire is off until a prompt commands "auto torch" (or "auto next") as its own clause; it stays armed until a prompt says "auto torch off" or the stretch ends.
+// UserPromptSubmit hook: Next auto-fire is off until a prompt commands "auto torch" (or "auto next") on its own first or last line; it stays armed until a prompt says "auto torch off" or the stretch ends.
 // A background task's <task-notification> block is not human: a submission of nothing else changes only the turn's origin.
 // Every other human prompt, including the `go` typed after a handoff's /clear, keeps the arm. Any failure leaves the prompt alone.
 import { readFileSync } from "node:fs";
