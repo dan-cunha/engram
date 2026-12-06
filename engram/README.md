@@ -181,8 +181,6 @@ Every generation runs with `ENGRAM_CHAIN_RUN` set to its run dir; skills use it 
 
 engram has no command that writes a note on a chain run. To leave one, append a line to `hand-notes.log` in the run directory (`~/.claude/chain/<repo>/<run>/`): an ISO timestamp with a zone (`Z` or an offset such as `-05:00`), a space, then the text, as in `2026-11-27T14:05:00.000Z reran the migration by hand`. A line with no timestamp, or a timestamp with no zone, is ignored. The admin run page lists each note among the driver lines of the generation that was newest at its time. The team run page shows only run-level notes: one stamped before the run's first generation started shows ahead of the generations, and on a run that never started a generation the notes show in place of "Nothing recorded for this run yet." `driver.log` and `driver.jsonl` are the driver's own and are never read for notes.
 
-Notes typed into `driver.log` before this file existed are moved once with `node chain/tools/move-hand-notes.mjs` (a dry run) and `--apply`; it never overwrites an existing `hand-notes.log`.
-
 ## Environment
 
 | Var | Default | Effect |

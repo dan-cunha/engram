@@ -19,6 +19,7 @@ test("chain's text helpers are the engram text helpers", () => {
   assert.equal(chainText.slugify("A B/c d e f g h"), engramText.slugify("A B/c d e f g h"));
   const raw = "---\ntitle: T\nrun: app/1\nflag: true\n---\nbody\n";
   assert.deepEqual(chainText.parseFrontmatter(raw), engramText.parseFrontmatter(raw));
+  assert.equal(chainText.parseFrontmatter(raw).fm.flag, "true");
 });
 
 test("chain's project root and config lookups match engram's, .engram markers included", () => {

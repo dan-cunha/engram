@@ -316,6 +316,6 @@ test("dashboard messages are read for the run's project, so its configured name'
   const message = (sender) => ({ type: "queue-operation", operation: "enqueue", timestamp: "2026-11-23T10:00:00Z", content: `<cross-session-message from-name="${sender}">\nhi\n</cross-session-message>` });
   const file = transcriptPath(project, "dana-session");
   mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, [message("Dana (engram dashboard)"), message("Dan (engram dashboard)"), message("someone else")].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  writeFileSync(file, [message("Dana (engram dashboard)"), message("the user (engram dashboard)"), message("someone else")].map((e) => JSON.stringify(e)).join("\n") + "\n");
   assert.deepEqual(dashboardMessages(project, ["dana-session"]).map((m) => m.text), ["hi", "hi"]);
 });

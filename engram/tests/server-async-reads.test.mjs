@@ -66,7 +66,7 @@ test("a legacy sender name is read without blocking, and the message still unwra
   writeFileSync(join(autotorch, "gen-1.session.json"), JSON.stringify({ n: 1, session: "s1", cwd: projDir, ts: Date.now() }));
   const file = transcriptPath(projDir, "s1");
   mkdirSync(dirname(file), { recursive: true });
-  const content = '<cross-session-message from-name="Dan (engram dashboard)">\nhello\n</cross-session-message>';
+  const content = '<cross-session-message from-name="the user (engram dashboard)">\nhello\n</cross-session-message>';
   writeFileSync(file, `${JSON.stringify({ type: "queue-operation", operation: "enqueue", content, timestamp: "2026-11-30T00:00:00Z" })}\n`);
   const children = blockingSpawns();
   try {

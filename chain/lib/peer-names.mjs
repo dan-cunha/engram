@@ -4,10 +4,10 @@ import { DEFAULT_USER_NAME } from "./autofire-vocabulary.mjs";
 export const TAG = "cross-session-message";
 export const SENDER_NAME = "engram dashboard";
 // Earlier sender name, still present in generation logs written before the rename.
-const LEGACY_SENDER_NAME = "Dan (engram dashboard)";
+const LEGACY_SENDER_NAME = `${DEFAULT_USER_NAME} (engram dashboard)`;
 const autofireUserName = configSection({ key: "autofire", defaults: { user_name: DEFAULT_USER_NAME } });
 const userNameOf = ({ user_name }) => (typeof user_name === "string" && user_name.trim() ? user_name.trim() : DEFAULT_USER_NAME);
-const legacyNamesFor = (answer) => [LEGACY_SENDER_NAME, `${userNameOf(answer)} (engram dashboard)`];
+const legacyNamesFor = (answer) => [...new Set([LEGACY_SENDER_NAME, `${userNameOf(answer)} (engram dashboard)`])];
 
 export function legacySenderNames(cwd) {
   try { return legacyNamesFor(autofireUserName(cwd)); } catch { return [LEGACY_SENDER_NAME]; }
