@@ -170,7 +170,7 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
     const queued = findQueued(message) !== null;
     const tasksMeanOpen = () => idsMeanOpen(openTaskIds());
     if (quiet) return current.armed && !current.parked.length && !queued && !tasksMeanOpen() ? { verdict: null, state: stretchEnded(current), end: "finished" } : none;
-    if (current.armed && !current.parked.length && queued && tasksMeanOpen()) {
+    if (current.armed && queued && tasksMeanOpen()) {
       return stopHookActive ? idle : { ...idle, state: { ...current, heldTorch: null, heldNoticed: null } };
     }
     const end = current.armed ? (current.parked.length ? "parked" : "finished") : null;
