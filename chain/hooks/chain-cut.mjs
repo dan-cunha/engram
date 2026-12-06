@@ -65,7 +65,7 @@ function isUnmovedTorch({ tool_name, tool_input }, torch) {
 }
 
 export function decide({ runDir, generation, cut, input }) {
-  const pushRefusal = input.tool_name === "Bash" ? forbiddenPush(input.tool_input?.command) : null;
+  const pushRefusal = input.tool_name === "Bash" ? forbiddenPush(input.tool_input?.command, { cwd: input.cwd ?? undefined }) : null;
   if (pushRefusal) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: pushRefusal } };
   const torch = torchPath(runDir, generation);
   if (!(cut > 0) || existsSync(torch)) return null;
