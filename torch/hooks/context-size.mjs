@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { tailOfFile } from "../lib/transcript-tail.mjs";
 
 const DEFAULT_CUT = 150000;
 
@@ -64,7 +65,7 @@ function main() {
   if (!input?.transcript_path) return;
   const event = input.hook_event_name || "UserPromptSubmit";
   let transcript;
-  try { transcript = readFileSync(input.transcript_path, "utf8"); } catch { return; }
+  try { transcript = tailOfFile(input.transcript_path); } catch { return; }
   const line = contextLine(
     lastContextTokens(transcript),
     pauseCut(),

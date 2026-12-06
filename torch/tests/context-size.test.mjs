@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { lastContextTokens, contextLine } from "../hooks/context-size.mjs";
+import { tailOfFile, TAIL_BYTES } from "../lib/transcript-tail.mjs";
 
 const HOOK = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "hooks", "context-size.mjs");
 
@@ -151,4 +152,34 @@ test("runs main when invoked through a symlink to the hook", () => {
     rmSync(linkDir, { recursive: true, force: true });
     rmSync(dirname(p), { recursive: true, force: true });
   }
+});
+
+const filler = (bytes) => JSON.stringify({ type: "user", message: { content: "x".repeat(bytes) } });
+
+test("a transcript larger than the tail window still yields the last usage record", () => {
+  const lines = [turn({ input_tokens: 1 }), ...Array.from({ length: 5 }, () => filler(TAIL_BYTES / 4)), turn({ input_tokens: 777 })];
+  const p = transcript(lines);
+  assert.ok(lines.join("\n").length > TAIL_BYTES * 1.2);
+  assert.equal(lastContextTokens(tailOfFile(p)), 777);
+  assert.match(run(p, 500), /context 1k ≥ pause cut 1k/);
+});
+
+test("a window that cuts the first line mid-JSON drops that partial line", () => {
+  const lines = [turn({ input_tokens: 999 }), turn({ input_tokens: 42 }), turn({ input_tokens: 0 })];
+  const p = transcript(lines);
+  const lastTwo = lines[1].length + 1 + lines[2].length + 1;
+  const tail = tailOfFile(p, lastTwo + 10);
+  assert.equal(tail, lines[1] + "\n" + lines[2] + "\n");
+  assert.equal(lastContextTokens(tail), 42);
+});
+
+test("a window that starts exactly on a line boundary keeps the whole first line", () => {
+  const lines = [turn({ input_tokens: 999 }), turn({ input_tokens: 42 })];
+  const p = transcript(lines);
+  assert.equal(tailOfFile(p, lines[1].length + 1), lines[1] + "\n");
+});
+
+test("a usage record that fits only in the cut line is not found", () => {
+  const p = transcript([turn({ input_tokens: 999 }), filler(200)]);
+  assert.equal(lastContextTokens(tailOfFile(p, 150)), null);
 });
