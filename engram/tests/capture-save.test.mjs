@@ -78,7 +78,9 @@ test("rejects bad slugs, scopes and empty bodies without writing", withScaffold(
     assert.notEqual(save(s, ["--scope", "project", "--name", name], "x").status, 0, name);
   }
   assert.notEqual(save(s, ["--scope", "team", "--name", "ok"], "x").status, 0);
-  assert.notEqual(save(s, ["--scope", "project", "--name", "ok", "--type", "ref"], "x").status, 0);
+  const typed = save(s, ["--scope", "project", "--name", "ok", "--type", "ref"], "x");
+  assert.notEqual(typed.status, 0);
+  assert.match(typed.err, /--type/);
   assert.notEqual(save(s, ["--scope", "project", "--name", "ok"], "  \n").status, 0);
   assert.notEqual(save(s, ["--scope", "project"], "x").status, 0);
   assert.ok(!existsSync(s.projectStore));
@@ -91,6 +93,14 @@ test("a summary over 200 characters is refused with its length and nothing is wr
   assert.match(tooLong.err, /201/);
   assert.ok(!existsSync(s.projectStore));
   assert.equal(save(s, ["--scope", "project", "--name", "fits"], `${"a".repeat(200)}\nbody`).status, 0);
+}));
+
+test("the summary limit counts characters, not UTF-16 units", withScaffold((s) => {
+  const fits = save(s, ["--scope", "project", "--name", "fits"], `${"😀".repeat(200)}\nbody`);
+  assert.equal(fits.status, 0, fits.err);
+  const tooLong = save(s, ["--scope", "project", "--name", "long"], `${"😀".repeat(201)}\nbody`);
+  assert.notEqual(tooLong.status, 0);
+  assert.match(tooLong.err, /201 characters/);
 }));
 
 test("a CRLF index survives a save", withScaffold((s) => {

@@ -57,8 +57,9 @@ const body = readFileSync(0, "utf8").trim();
 if (!body) fail("record body is empty; pipe it on stdin (first line is the one-line summary)");
 
 const summary = summaryOf(body);
-if (summary.length > MAX_SUMMARY_CHARS) {
-  fail(`summary is ${summary.length} characters; the limit is ${MAX_SUMMARY_CHARS}. Shorten the first line of the body.`);
+const summaryLength = [...summary].length;
+if (summaryLength > MAX_SUMMARY_CHARS) {
+  fail(`summary is ${summaryLength} characters; the limit is ${MAX_SUMMARY_CHARS}. Shorten the first line of the body.`);
 }
 
 function gitignoreProjectStore(storeDir) {
