@@ -113,9 +113,9 @@ test("a configured arm phrase arms and its off phrases disarm; the defaults work
   const cfg = { arm_phrases: ["auto torch", "auto-torch", "autotorch", "autopilot"] };
   const arm = (prompt, state = FRESH, over = cfg) => decideArm({ prompt, sessionId: "a", state, cfg: over });
   assert.equal(arm("autopilot").message, "auto-torch armed");
-  assert.equal(arm("please run on autopilot now").state.armed, true);
+  assert.equal(arm("go autopilot").state.armed, true);
   assert.equal(arm("auto torch").state.armed, true);
-  assert.equal(arm("Do the AutoTorch thing").state.armed, true);
+  assert.equal(arm("AutoTorch").state.armed, true);
   for (const phrase of ["autopilot off", "turn autopilot off", "disable autopilot", "stop autopilot", "autopilot: disabled", "autopilot stop.", "auto torch off"]) {
     const off = arm(phrase, ARMED);
     assert.equal(off.state.armed, false, phrase);
@@ -130,31 +130,38 @@ test("without arm_phrases in the config the default phrases still arm and disarm
   assert.equal(decideArm({ prompt: "autotorch stop!", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
 });
 
-test("an arm phrase arms unless its clause is a question or negates it before the phrase", () => {
+test("an arm phrase arms only when the first or last line of a prompt that is not a question is a bare command", () => {
   const armed = (prompt, cfg = {}) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg }).state.armed;
-  const armsOn = [
-    "auto torch", "turn on auto torch", "stop at the deploy step, auto torch", "when you're done, auto torch", "is it ok to auto torch? yes, auto torch",
-    "fix the thing we talked about\nauto torch", "the plan is to use auto torch", "Do the AutoTorch thing", "please go auto-torch on this",
-    "please run on autopilot now", "turn on \"auto torch\"", "don't auto torch this one, but auto torch the next", "auto next on", "and then auto torch",
+  const mentions = [
+    "auto torch still seems to be popping right back off, despite not truly having a real reason to, i think it just happened in the other session in ~/Claude.\n\ndive in, present fix options",
+    "why does auto torch keep firing?", "the auto-torch hook parks too much", "is autotorch on?", "please auto torch this", "auto torch still fires",
+    "auto torch: still popping back off, dive in", "auto torch, why does it keep firing?", "auto torch - it keeps disarming", "auto torch and auto next both fire twice",
+    "auto torch then stopped working", "auto torch: finish the audit", "auto torch and proceed", "go, auto torch", "stop at the deploy step, auto torch",
+    "look at the dashboard and auto-torch", "notes:\n- fix x\n- auto torch", "auto torch, not yet", "auto torch, no", "auto torch: don't, just fix it",
+    "Auto torch\n\nwhy does this keep popping off?", "auto torch?", "fix the bug\nauto torch?", "is it ok to auto torch? yes, auto torch",
+    "don't auto torch this one", "I don't want you to auto torch", "no more auto torch", "no auto torch", "stop auto torch", "do not ever auto torch",
+    "what does auto torch do", "why doesn't auto torch work", "what happens when I say auto torch", "never autotorch", "how does auto next work?", "turn on \"auto torch\"",
   ];
-  const armsOff = [
-    "don't auto torch this one", "I don't want you to auto torch", "no more auto torch", "no auto torch", "stop auto torch", "please don't do auto torch",
-    "do not ever auto torch", "what does auto torch do", "why doesn't auto torch work", "why isn't auto torch firing?", "does this repo have auto torch?",
-    "what does *auto torch* mean", "what happens when I say auto torch", "how about auto torch", "auto torch?", "and what is auto torch", "do you auto torch",
-    "never autotorch", "how does auto next work?",
+  const commands = [
+    "auto torch", "Auto torch.", "auto torch!", "  AutoTorch  ", "auto-torch", "auto torch on", "auto torch now", "auto torch please", "go auto torch", "ok auto torch",
+    "okay auto torch", "yes auto torch", "please auto torch", "turn on auto torch", "enable auto-torch", "auto next on", "autonext", "auto torch, go", "auto torch, proceed.",
+    "auto torch, continue", "auto torch, do it", "fix the bug.\nauto torch", "auto torch\nfix the bug", "fix the bug\nthen report\n\nauto torch\n",
   ];
-  for (const prompt of armsOn) assert.equal(armed(prompt, prompt.includes("autopilot") ? { arm_phrases: ["autopilot"] } : {}), true, prompt);
-  for (const prompt of armsOff) assert.equal(armed(prompt), false, prompt);
+  for (const prompt of mentions) assert.equal(armed(prompt), false, prompt);
+  for (const prompt of commands) assert.equal(armed(prompt), true, prompt);
+  assert.equal(armed("autopilot", { arm_phrases: ["autopilot"] }), true);
+  assert.equal(armed("go engage   now", { arm_phrases: ["engage now"] }), true);
+  assert.equal(armed("engage now still fires", { arm_phrases: ["engage now"] }), false);
 });
 
-test("a configured arm phrase obeys the same exclusion rule", () => {
+test("a configured arm phrase obeys the same command rule", () => {
   const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: { arm_phrases: ["engage now"] } }).state.armed;
-  for (const prompt of ["engage now", "when you're done, engage   now", "please go engage now on this", "line one\nengage now", "don't engage now, but engage now"]) assert.equal(armed(prompt), true, prompt);
-  for (const prompt of ["don't engage now", "what does engage now do", "does this have engage now?", "no engage now"]) assert.equal(armed(prompt), false, prompt);
+  for (const prompt of ["engage now", "go engage   now", "line one\nengage now"]) assert.equal(armed(prompt), true, prompt);
+  for (const prompt of ["don't engage now", "what does engage now do", "does this have engage now?", "no engage now", "don't engage now, but engage now", "when you're done, engage now"]) assert.equal(armed(prompt), false, prompt);
 });
 
 test("the auto next aliases arm, and their off forms disarm", () => {
-  for (const phrase of ["auto next", "auto-next", "autonext"]) assert.equal(decideArm({ prompt: `please ${phrase}`, sessionId: "a", state: FRESH, cfg: {} }).state.armed, true, phrase);
+  for (const phrase of ["auto next", "auto-next", "autonext"]) assert.equal(decideArm({ prompt: `go ${phrase}`, sessionId: "a", state: FRESH, cfg: {} }).state.armed, true, phrase);
   for (const prompt of ["auto next off", "turn off auto next", "auto-next off", "turn autonext off", "disable auto next"]) {
     assert.equal(decideArm({ prompt, sessionId: "a", state: ARMED, cfg: {} }).state.armed, false, prompt);
   }
@@ -187,7 +194,7 @@ test("adding an arm phrase leaves the built-in phrases matching one literal spac
   assert.equal(arm("auto  torch", []), false);
   assert.equal(arm("auto  torch", ["engage now"]), false);
   assert.equal(arm("auto torch", ["engage now"]), true);
-  assert.equal(arm("please engage   now", ["engage now"]), true);
+  assert.equal(arm("go engage   now", ["engage now"]), true);
 });
 
 test("a configured park verb parks a Next the defaults let run", () => {
@@ -296,7 +303,7 @@ test("whitespace in configured values is trimmed and matches any whitespace run"
   const parks = (key, words, text) => needsUser(`Next: ${text}`, { [key]: words });
   const armed = (phrases, prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: { arm_phrases: phrases } }).state.armed;
   assert.equal(armed(["autopilot "], "autopilot"), true);
-  assert.equal(armed([" engage now"], "please engage   now"), true);
+  assert.equal(armed([" engage now"], "go engage   now"), true);
   assert.equal(armed(["engage now"], "engage\tnow"), true);
   assert.equal(armed(["  "], "anything"), false);
   assert.equal(parks("park_verbs", [" yeet "], "yeet the build."), true);

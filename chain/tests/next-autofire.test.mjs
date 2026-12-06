@@ -1160,7 +1160,7 @@ test("real run: the arm hook records the turn's origin and the Stop hook honours
   const pane = { WAVETERM_BLOCKID: "blk-n" };
   const notification = "<task-notification>\n<status>completed</status>\n</task-notification>";
   const stop = (message) => hook(s, { last_assistant_message: message, stop_hook_active: false, transcript_path: s.base }, pane);
-  assert.equal(armHook(s, "please go auto-torch on this", pane).systemMessage, "auto-torch armed");
+  assert.equal(armHook(s, "go auto-torch", pane).systemMessage, "auto-torch armed");
   const file = join(s.cfg, "engram-autofire", readdirSync(join(s.cfg, "engram-autofire"))[0]);
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), run: join(s.base, "run"), gen: 3 }));
   armHook(s, notification, pane);
@@ -1374,7 +1374,7 @@ test("real run: torch case in Wave with a working wsh blocks once armed; disarme
   assert.equal(armHook(s, "auto torch", pane).systemMessage, "auto-torch armed");
   assert.equal(armHook(s, "turn auto torch off", pane).systemMessage, "auto-torch off");
   assert.equal(hook(s, input, pane), null);
-  assert.equal(armHook(s, "please go auto-torch on this", pane).systemMessage, "auto-torch armed");
+  assert.equal(armHook(s, "go auto-torch", pane).systemMessage, "auto-torch armed");
   assert.equal(hook(s, input), null);
   assert.match(hook(s, input, pane).reason, /torch:torch/);
 });
