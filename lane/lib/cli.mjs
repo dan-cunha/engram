@@ -141,6 +141,23 @@ function readSettings() {
   catch { return { path: p, raw, unparsed: true }; }
 }
 
+const LANE_PLUGIN_ID = /^lane@[^"\s]+$/;
+
+function findLanePlugin(settings) {
+  if (settings.json) {
+    const entries = Object.entries(settings.json.enabledPlugins ?? {}).filter(([id]) => LANE_PLUGIN_ID.test(id));
+    const [id, value] = entries.find(([, v]) => v) ?? entries[0] ?? [];
+    return { id: id ?? null, enabled: Boolean(value), value };
+  }
+  if (settings.raw) {
+    const entries = [...settings.raw.matchAll(/"(lane@[^"\s]+)"\s*:\s*(true|false)\b/g)]
+      .map(([, id, v]) => [id, v === "true"]);
+    const [id, value] = entries.find(([, v]) => v) ?? entries[0] ?? [];
+    return { id: id ?? null, enabled: Boolean(value), value };
+  }
+  return { id: null, enabled: null };
+}
+
 function cmdStatus(flags) {
   const rules = loadRules();
   const active = rules.filter((r) => r.status === "active");
@@ -151,20 +168,16 @@ function cmdStatus(flags) {
   const stray = strayStyleFiles();
 
   const s = readSettings();
-  let styleSet = null; let enabled = null;
-  if (s.json) {
-    styleSet = s.json.outputStyle ?? null;
-    enabled = s.json.enabledPlugins?.["lane@local"] ?? false;
-  } else if (s.raw) {
-    styleSet = (s.raw.match(/"outputStyle"\s*:\s*"([^"]+)"/) || [])[1] ?? null;
-    enabled = /"lane@local"\s*:\s*true/.test(s.raw);
-  }
+  let styleSet = null;
+  if (s.json) styleSet = s.json.outputStyle ?? null;
+  else if (s.raw) styleSet = (s.raw.match(/"outputStyle"\s*:\s*"([^"]+)"/) || [])[1] ?? null;
+  const { id: pluginId, enabled, value: pluginValue } = findLanePlugin(s);
 
   const mark = (ok) => (ok ? "ok  " : "MISS");
   console.log(`rules      ${active.length} active, ${pending.length} pending, ${rules.length} total   ${rulesDir()}`);
   console.log(`style      ${mark(built)} ${built ? (inSync ? "built, in sync" : "built, DRIFTED from rules/ — run `lane build`") : "not built — run `lane build`"}`);
   console.log(`standing   ~${est(text)} tokens`);
-  console.log(`plugin     ${mark(enabled)} enabledPlugins["lane@local"] ${enabled ? "true" : "not set"}`);
+  console.log(`plugin     ${mark(enabled)} ${pluginId ? `enabledPlugins["${pluginId}"] ${JSON.stringify(pluginValue)}` : s.missing ? `settings file not found at ${s.path}` : "no enabledPlugins entry matching lane@<marketplace>"}`);
   console.log(`outputStyle ${mark(styleSet === "Lane")} ${styleSet ? `"${styleSet}"` : "not set"}   ${s.path}`);
   if (stray.length) console.log(`stray      WARN output-styles/${stray.join(", ")}`);
   if (s.missing) console.log(`\nsettings.json not found at ${s.path}`);
