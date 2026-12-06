@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { driverLogPath } from "./run-layout.mjs";
 import { ChainError, resolveRun, readRun, chainConfig } from "./chain-core.mjs";
-import { preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun, setRunLimits } from "./chain-supervisor.mjs";
+import { assertNoLiveDriver, preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun, setRunLimits } from "./chain-supervisor.mjs";
 import { CHAIN_FLAGS } from "./chain-flags.mjs";
 import { runSettings, runLimits, runSummary, liveSnapshot, generationSummaries, listRuns, withRunScope } from "./chain-runs.mjs";
 
@@ -32,6 +32,7 @@ const describeBase = (w) => (w.baseRef ? `${w.baseRef} ${w.base.slice(0, 7)}` : 
 
 async function cmdStart(flags, pos, cwd, prog) {
   const runDir = resolveRun(pos[0], cwd);
+  assertNoLiveDriver(runDir, prog);
   const limits = limitFlags(flags);
   if (limits.maxGens !== null || limits.maxCost !== null) setRunLimits(runDir, limits);
   if (flags.worktree !== undefined) {

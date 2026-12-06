@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawnSync, execFileSync, spawn } from "node:child_process";
 import { world, done, startRun, result, say, call, promptOf, chain, BIN } from "./chain-helpers.mjs";
 
 test("CLI: new, status (last 20 assistant lines, cost, generation count), and stop", () => {
@@ -136,5 +136,27 @@ test("CLI: run as chain, help and errors name chain, not engram chain", () => {
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /^chain new: unknown flag --bogus/);
   assert.doesNotMatch(bad.stderr, /engram chain/);
+  done(w);
+});
+
+test("CLI: start and start --detach on a run whose driver is alive are refused naming its pid, and change nothing", () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_gens: 1 } });
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'` });
+  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "chain-driver-stand-in"], { stdio: "ignore" });
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+    for (const extra of [[], ["--detach"]]) {
+      const r = spawnSync(BIN, ["start", runDir, "--max-gens", "9", ...extra], { cwd: w.proj, env: process.env, encoding: "utf8" });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, new RegExp(`live driver, pid ${first.pid}.*stop`));
+    }
+    assert.equal(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets.max_gens, 1);
+    assert.equal(readFileSync(join(runDir, "driver.pid"), "utf8").trim(), String(first.pid));
+    assert.equal(existsSync(join(runDir, "driver.log")), false);
+    assert.equal(existsSync(join(w.fake, "count")), false);
+  } finally {
+    first.kill();
+  }
   done(w);
 });

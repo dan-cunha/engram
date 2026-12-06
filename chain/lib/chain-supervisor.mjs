@@ -1,7 +1,7 @@
 // chain driver. A loop with no context of its own: each generation is one
 // `claude -p "/goal ..."` run, the run dir is the only state, and the next
 // generation starts from the torch the last one wrote.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, linkSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
 import { join, basename, dirname, resolve, relative, delimiter } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -12,10 +12,10 @@ import { execCwd } from "./run-cwd.mjs";
 import { driverEvent, appendDriverEvent } from "./driver-events.mjs";
 import {
   DRIVER_EVENTS_FILE, runKeyOf, createRunDir, writeRunJson, runJsonPath, createToolsDir, writeContract, readContract, driverLogPath, writeChildPid,
-  clearChildPid, writeDriverPid, clearDriverPid, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
+  clearChildPid, writeDriverPid, clearDriverPid, driverPidPath, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
   reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes, torchIndexes, reviewIndexes,
 } from "./run-layout.mjs";
-import { ChainError, generationName, readChildPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
+import { ChainError, generationName, readChildPid, readDriverPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
 import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext, isStalledTorch } from "./chain-torch.mjs";
 import { notify } from "./chain-notify.mjs";
 import { autofireSection } from "./autotorch.mjs";
@@ -373,17 +373,6 @@ function generationsWithoutCost(runDir) {
   return logIndexes(runDir).filter((n) => attemptsOf(runDir, n).some((a) => a.cost == null));
 }
 
-function stalledStreak(runDir, below) {
-  const reviews = new Set(reviewIndexes(runDir));
-  let streak = 0;
-  for (const i of torchIndexes(runDir).filter((i) => i < below).reverse()) {
-    const body = readTorch(runDir, i);
-    if (!isStalledTorch(body)) break;
-    if (!reviews.has(i) && !blockedState(body)) streak += 1;
-  }
-  return streak;
-}
-
 const checkFailurePath = (runDir) => join(runDir, "check-failure.json");
 const saveCheckFailure = (runDir, failure) => writeFileSync(checkFailurePath(runDir), JSON.stringify(failure));
 const clearCheckFailure = (runDir) => rmSync(checkFailurePath(runDir), { force: true });
@@ -406,6 +395,52 @@ function stashFor(runDir, run, prefix, torch, kind, withPending = false) {
   const items = withPending ? pendingItems(runDir) : [];
   const body = items.length ? `${torch}\n\n## Pending (needs ${autofireSection(run.cwd).user_name})\n${items.join("\n")}` : torch;
   saveTorch(run.cwd, { name: slugify(title), title, body, run: runKeyOf(runDir), kind });
+}
+
+// ps cannot tell a dead pid from a missing ps binary; the caller has already seen the pid alive, so an unreadable command counts as a driver.
+function isChainDriverProcess(pid) {
+  try {
+    return /chain/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  } catch { return true; }
+}
+
+// A detached driver is recorded under its launcher's pid (caffeinate or itself) until it claims the run under its own.
+const ownDriverPids = () => [process.pid, process.ppid];
+
+function liveDriverPid(runDir) {
+  const pid = readDriverPid(runDir);
+  if (!pid || ownDriverPids().includes(pid) || !processAlive(pid) || !isChainDriverProcess(pid)) return null;
+  return pid;
+}
+
+const liveDriverRefusal = (runDir, pid, prog) =>
+  new ChainError(`${runDir} already has a live driver, pid ${pid}; nothing was changed. Stop it first: ${prog} stop ${runDir} (the driver exits after STOP), or kill ${pid}`);
+
+export function assertNoLiveDriver(runDir, prog = "engram chain") {
+  const pid = liveDriverPid(runDir);
+  if (pid) throw liveDriverRefusal(runDir, pid, prog);
+}
+
+export function claimDriver(runDir, prog = "engram chain") {
+  const claimFile = `${driverPidPath(runDir)}.${process.pid}`;
+  writeFileSync(claimFile, `${process.pid}\n`);
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { linkSync(claimFile, driverPidPath(runDir)); return; } catch (e) { if (e.code !== "EEXIST") throw e; }
+      const holder = readDriverPid(runDir);
+      if (ownDriverPids().includes(holder)) { writeDriverPid(runDir, process.pid); return; }
+      const live = liveDriverPid(runDir);
+      if (live) throw liveDriverRefusal(runDir, live, prog);
+      if (readDriverPid(runDir) === holder) clearDriverPid(runDir);
+    }
+    throw new ChainError(`could not take the driver lock on ${runDir}; another start is racing for it`);
+  } finally {
+    rmSync(claimFile, { force: true });
+  }
+}
+
+function releaseDriver(runDir) {
+  if (readDriverPid(runDir) === process.pid) clearDriverPid(runDir);
 }
 
 export async function runChain(runDir, opts = {}) {
@@ -434,10 +469,16 @@ export async function runChain(runDir, opts = {}) {
     return { outcome: "refused", reason };
   };
 
-  const problems = preflight(runDir, run, settings);
-  if (problems.length) return refuse(problems.join("; "));
-  writeDriverPid(runDir, process.pid);
   try {
+    claimDriver(runDir, prog);
+  } catch (e) {
+    if (!(e instanceof ChainError)) throw e;
+    log(`${prog} refused: ${e.message}`, new Date().toISOString());
+    return { outcome: "refused", reason: e.message };
+  }
+  try {
+    const problems = preflight(runDir, run, settings);
+    if (problems.length) return refuse(problems.join("; "));
     await reapOrphan(runDir, emit, sleep);
     if (gitDirty(execCwd(run))) emit("dirty-tree", { cwd: execCwd(run) });
 
@@ -450,8 +491,8 @@ export async function runChain(runDir, opts = {}) {
     const { maxGens, maxCost } = limits;
     if (limits.recordedMaxGens === null) setRunLimits(runDir, { maxGens });
     let checkFailure = loadCheckFailure(runDir);
-    let checkFailures = checkFailure?.count ?? 0;
-    let stalledGens = stalledStreak(runDir, n);
+    let checkFailures = 0;
+    let stalledGens = 0;
 
     async function runOneGeneration() {
       for (let attempt = 0; ; attempt++) {
@@ -614,7 +655,7 @@ export async function runChain(runDir, opts = {}) {
       return { outcome: seen.kind, generations: n };
     }
   } finally {
-    clearDriverPid(runDir);
+    releaseDriver(runDir);
   }
 }
 
@@ -637,11 +678,19 @@ export function launchDriver(runDir, run, cut, prog = "engram chain") {
   const env = { ...childEnv(runDir), CHAIN_PROG: prog };
   const caffeinate = findExecutable("caffeinate", env.PATH ?? "", run.cwd);
   const [command, args] = caffeinate ? [caffeinate, ["-d", ...driverArgs]] : [driverArgs[0], driverArgs.slice(1)];
-  const out = openSync(driverLogPath(runDir), "a");
-  const child = spawn(command, args, { cwd: run.cwd, env, detached: true, stdio: ["ignore", out, out] });
-  closeSync(out);
+  claimDriver(runDir, prog);
+  let child;
+  try {
+    const out = openSync(driverLogPath(runDir), "a");
+    child = spawn(command, args, { cwd: run.cwd, env, detached: true, stdio: ["ignore", out, out] });
+    closeSync(out);
+  } catch (e) {
+    releaseDriver(runDir);
+    throw e;
+  }
   child.unref();
   if (child.pid) writeDriverPid(runDir, child.pid);
+  else releaseDriver(runDir);
   return { pid: child.pid, caffeinate: Boolean(caffeinate) };
 }
 
@@ -652,7 +701,7 @@ export function forwardSignalsToChild(runDir) {
     process.on(signal, () => {
       liveChild?.kill("SIGTERM");
       clearChildPid(runDir);
-      clearDriverPid(runDir);
+      releaseDriver(runDir);
       process.exit(code);
     });
   }

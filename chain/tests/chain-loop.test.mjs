@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, existsSync, rmSync, realpathSync, mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { repeatedNext } from "../lib/chain-torch.mjs";
 import { costSoFar, readDriverEvents } from "../lib/chain-log.mjs";
 import { runState, generationState } from "../lib/chain-runs.mjs";
@@ -720,5 +720,69 @@ test("loop: one attempt that reported no cost is enough to flag its generation",
   const h = harness();
   assert.equal((await runChain(runDir, h.opts)).outcome, "capped");
   assert.ok(h.tells.some((m) => /could not count generation 1: cost unavailable/.test(m)));
+  done(w);
+});
+
+const liveProcess = (...argv) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...argv], { stdio: "ignore" });
+
+test("loop: a run whose driver is alive is refused by a second start, which touches nothing of the first", async () => {
+  const w = world();
+  const runDir = startRun(w);
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'` });
+  const first = liveProcess("chain-driver-stand-in");
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+    const h = harness();
+    const r = await runChain(runDir, h.opts);
+    assert.equal(r.outcome, "refused");
+    assert.match(r.reason, new RegExp(`live driver, pid ${first.pid}`));
+    assert.match(r.reason, /chain stop /);
+    assert.equal(calls(w), 0);
+    assert.equal(readFileSync(join(runDir, "driver.pid"), "utf8").trim(), String(first.pid));
+    assert.equal(existsSync(join(runDir, "driver.jsonl")), false);
+    assert.equal(existsSync(join(runDir, "child.pid")), false);
+  } finally {
+    first.kill();
+  }
+  done(w);
+});
+
+test("loop: a stale driver.pid (dead pid, or a pid reused by a non-chain process) is taken over", async () => {
+  const w = world();
+  const reused = spawn("sleep", ["30"], { stdio: "ignore" });
+  try {
+    for (const stalePid of [spawnSync("true").pid, reused.pid]) {
+      const runDir = startRun(w);
+      writeFileSync(join(runDir, "driver.pid"), `${stalePid}\n`);
+      call(w, calls(w) + 1, { sh: `touch '${join(runDir, "DONE")}'` });
+      assert.equal((await runChain(runDir, harness().opts)).outcome, "done");
+      assert.equal(existsSync(join(runDir, "driver.pid")), false);
+    }
+  } finally {
+    reused.kill();
+  }
+  done(w);
+});
+
+test("loop: a start after a stalled stop gets its generations again until three stall in a row anew", async () => {
+  const w = world();
+  const runDir = startRun(w);
+  for (const k of [1, 2, 3, 4]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), `# g\n\n## Next   go ${k}\n## Moved  none`), out: [result(0.1)] });
+  assert.equal((await runChain(runDir, harness().opts)).outcome, "stalled");
+  assert.equal(calls(w), 4);
+  call(w, 5, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "done", generations: 5 });
+  assert.equal(calls(w), 5);
+  done(w);
+});
+
+test("loop: a start after a failed-check stop gets its generations again until the check fails three in a row anew", async () => {
+  const w = world();
+  const runDir = startRun(w, { check: "exit 1" });
+  for (const k of [1, 2, 3, 4, 5, 6]) call(w, k, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  assert.equal((await runChain(runDir, harness().opts)).outcome, "stalled");
+  assert.equal(calls(w), 3);
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "stalled", generations: 3 });
+  assert.equal(calls(w), 6);
   done(w);
 });
