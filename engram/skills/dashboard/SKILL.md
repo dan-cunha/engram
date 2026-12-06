@@ -1,6 +1,6 @@
 ---
 name: dashboard
-description: Open the engram dashboard in the browser from inside a chat: start `engram dashboard` in the background and hand back its URL. Use when the user asks to open or show the dashboard, to watch a chain run, or to read its API from the shell.
+description: Use when the user asks to open or show the engram dashboard, to watch a chain run, or to read the dashboard API from the shell.
 ---
 
 # /engram:dashboard

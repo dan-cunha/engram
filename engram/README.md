@@ -1,10 +1,10 @@
 # engram
 
-Memory, learning, handoffs, and file context that survive `/clear` across sessions — on native Claude Code primitives, with none of OpenWolf's bloat. Memory is plain record files with one index per store, printed whole at session start; the only write path is the `engram:capture` skill, after the user's yes.
+Memory, learning, and handoffs that survive `/clear` across sessions — on native Claude Code primitives, with none of OpenWolf's bloat. Memory is plain record files with one index per store, printed whole at session start; records are written only through the `engram:capture` skill, after the user's yes.
 
 ## Principles (anti-bloat)
 
-1. **Say it once.** One record per fact, one index line per record, one write path.
+1. **Say it once.** One record per fact, one index line per record, one write path for records.
 2. **Keep the index short.** Session start prints both indexes whole, and Claude Code cuts session-start text at 10,000 characters. That is the real ceiling.
 3. **No cron; always-on only as the one screen.** `engram dashboard` is the one process engram runs that holds a port. Launched by hand it exits when its browser tab stops heartbeating. Started with `--always-on` (for example from a LaunchAgent) it stays up as the one screen for work items, live Claude Code sessions and permission prompts, reading Herd's `monitor-dump`; Herd stays the watcher and the only notifier.
 4. **Capture by exception, not mandate.** A memory is proposed at a real landmine, saved only after the user's yes — never auto-logged on every edit.
@@ -16,30 +16,21 @@ Memory, learning, handoffs, and file context that survive `/clear` across sessio
 Files + Claude Code hooks + a `engram` CLI. Two **local-only (gitignored)** memory stores, each holding plain record files `<slug>.md` and one `INDEX.md`:
 
 - **Global** `~/.claude/engram/` — records that apply everywhere.
-- **Project** `<repo>/.engram/` — records for this repo (a linked worktree uses its main checkout's store), `config.json`, and `stash/` (dormant torches — not records). `save.mjs` adds `.engram/` to the repo's `.gitignore` when it creates the directory.
+- **Project** `<repo>/.engram/` — records for this repo (a linked worktree uses its main checkout's store), and `config.json`. `save.mjs` adds `.engram/` to the repo's `.gitignore` when it creates the directory.
+
+Stashed torches are in neither store: torch keeps them in `<config>/torch/saved/<project folder name>/`.
 
 One **SessionStart** hook, `loader/loader.mjs`, is the memory loader: it prints `# engram`, then the global index under `## global` and the project index under `## project`: each section is that index's `- [name] summary` lines, whole, with no token budget and no expiry. Other text in `INDEX.md` is not printed, and `save.mjs` rewrites `INDEX.md` to those lines only. A missing `INDEX.md` is generated from the records. A store with no records gets no section, and when both are empty there is no `# engram` block. Claude Code cuts session-start text at 10,000 characters, which is the real ceiling. The torch plugin owns the non-memory SessionStart part: its `hooks/session-handoff.mjs` carries the open-threads count line, the pending torch on `clear`, and auto-torch arming, and its `hooks/torch-autoclear.mjs` types `/clear` for auto-/clear. The torch and chain plugins install with engram, so torch pickup on `/clear` and auto-/clear come with it. The loader and torch's handoff hook run in parallel, so their output arrives as separate context blocks in no fixed order.
 
-One **write path**: the `engram:capture` skill. It checks the indexes for a duplicate, proposes a new record or a replacement once, waits for the user's yes, then runs `skills/capture/save.mjs`. `hooks/guard.mjs` is a Claude Code `PreToolUse` hook that asks before any other write to a store (Write, Edit, `apply_patch`, Bash and exec alike) and lets the plain `save.mjs` invocation through. It cannot see HTTP writes, so the browser gets its own gate: every `/api/*` route, writes and `/api/herd/*` included, requires the session token (minted at boot, carried in the URL fragment, remembered in the browser's localStorage) after a host and origin check.
+One **write path for records**: the `engram:capture` skill. It checks the indexes for a duplicate, proposes a new record or a replacement once, waits for the user's yes, then runs `skills/capture/save.mjs`. `hooks/guard.mjs` is a Claude Code `PreToolUse` hook that asks before any other write to a store (Write, Edit, `apply_patch`, Bash and exec alike) and lets the plain `save.mjs` invocation through. It cannot see HTTP writes, so the browser gets its own gate: every `/api/*` route, writes and `/api/herd/*` included, requires the session token (minted at boot, carried in the URL fragment, remembered in the browser's localStorage) after a host and origin check.
 
-See `references/record-model.md` for the record and index format and the write protocol.
+The dashboard writes two files that are not records into the global store: `dismissed.json` (`lib/work.mjs`) and `team-actions.log` (`lib/team-actions.mjs`).
 
 To install engram, see [INSTALL.md](INSTALL.md).
 
 ## CLI
 
-```
-engram dashboard                the store in the browser: Work (items, chains, handoffs), Sessions (live sessions, permission prompts), Findings (when `dashboard.findings` is set)
-engram state --json             the state the dashboard reads, as JSON; `store` is the absolute project store and `globalStore` the absolute global store, which the app reads for its own files
-engram config <prepare|autofire> --json   that config section merged, as JSON; engram autotorch-state --json <pane-key>...   auto-torch pane state as JSON; engram autotorch-root --json   {root} of the auto-torch run root; engram fit --json   {ok, n, cap, over}
-engram fit [--max n] <body>     measure a torch against prepare.max_torch_chars (3500); exit 1 = over
-engram torch --draft [--session <id>]   the deterministic half of a torch: git Where + verbatim plan steps
-engram stash [flags] <body>     stash a torch to disk; title auto-derived (--title override, --name slug)
-engram stash ls [--all]         list stashed torches (this repo, or --all across repos)
-engram stash rename <slug> <title>   retitle a stashed torch
-engram resume [slug]            list stashed torches, or inject + atomically pop <slug>
-engram stash ls --json [--all] [--stash-dir <path>]   the stashes (with bodies) or, with --all, the index rows, as JSON; engram stash rename <slug> --json --title <text> [--stash-dir <path>]; engram resume <slug> --json [--stash-dir <path>] pops without injecting and prints {ok, name, title, body}; engram stash --json --yes [--run <key>] [--kind <kind>] prints {ok, path, name, title}
-```
+`engram --help` lists every command and its flags.
 
 ## Skills
 
