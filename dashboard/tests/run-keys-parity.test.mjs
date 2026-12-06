@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import "../lib/shared/runs.js";
 import * as chainKeys from "../../chain/lib/run-keys.mjs";
 
-const { runKey, generationFile, generationIndex } = globalThis.EngramRuns;
+const { runKey, sameRunKey, generationFile, generationIndex } = globalThis.EngramRuns;
 const KINDS = ["torch", "log", "err", "session", "cutTold", "nextRepeated", "review", "triage"];
 
 test("chain's run-key helpers name runs and generation files exactly as the dashboard's shared/runs.js does", () => {
@@ -25,4 +25,19 @@ test("both copies refuse an unknown kind and read non-matching names as no index
     assert.equal(chainKeys.generationIndex(file, kind), generationIndex(file, kind), file);
     assert.equal(chainKeys.generationIndex(file, kind), null, file);
   }
+});
+
+test("both sameRunKey copies agree on equal, legacy-vs-keyed, and unrelated keys", () => {
+  const cases = [
+    ["site/20261201-090000", "site/20261201-090000"],
+    ["site/20261201-090000", "site-1a2b3c4d/20261201-090000"],
+    ["site/20261201-090000", "site-1a2b3c4d/20261201-090001"],
+    ["other/20261201-090000", "site-1a2b3c4d/20261201-090000"],
+    ["site-1a2b3c4d/20261201-090000", "site/20261201-090000"],
+    ["build-deadbeef/20261201-090000", "build-deadbeef-1a2b3c4d/20261201-090000"],
+    ["build/20261201-090000", "build-deadbeef-1a2b3c4d/20261201-090000"],
+    [undefined, "site-1a2b3c4d/20261201-090000"],
+    ["site-1a2b3c4d/20261201-090000", "no-slash"],
+  ];
+  for (const [stored, current] of cases) assert.equal(chainKeys.sameRunKey(stored, current), sameRunKey(stored, current), `${stored} ~ ${current}`);
 });

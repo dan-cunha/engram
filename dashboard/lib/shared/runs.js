@@ -10,6 +10,16 @@
   };
 
   function runKey(r) { return r.slug + "/" + r.run; }
+  function splitStoredKey(key) {
+    var at = typeof key === "string" ? key.lastIndexOf("/") : -1;
+    return at < 0 ? null : { slug: key.slice(0, at), run: key.slice(at + 1) };
+  }
+  function sameRunKey(storedKey, currentKey) {
+    if (storedKey === currentKey) return true;
+    var stored = splitStoredKey(storedKey), current = splitStoredKey(currentKey);
+    return Boolean(stored && current && stored.run === current.run && stored.slug === current.slug.replace(/-[0-9a-f]{8}$/, ""));
+  }
+  function projectName(slug) { return String(slug).replace(/-[0-9a-f]{8}$/, ""); }
   function splitRunKey(key) { var p = key.split("/"); return { slug: p[0], run: p[1] }; }
   function generationFile(n, kind) {
     if (!Object.prototype.hasOwnProperty.call(GENERATION_SUFFIX, kind)) throw new Error("unknown generation file kind: " + kind);
@@ -21,7 +31,7 @@
     var digits = file.slice(4, file.length - suffix.length);
     return /^\d+$/.test(digits) ? Number(digits) : null;
   }
-  function projectOf(store) { return String(store).replace(/\/\.engram\/stash$/, "").split("/").pop(); }
+  function projectOf(store) { return projectName(String(store).replace(/\/\.engram\/stash$/, "").split("/").pop()); }
   function plainTitle(s, vocab) { return (vocab || root.EngramVocabulary.defaults).shortenReviewUrls(String(s || "").replace(/^Done when:\s*/i, "")); }
   function plainGoal(run) { return String(run.goal || "").replace(/^Done when:\s*/i, ""); }
   function runTitle(run, vocab) { return plainTitle(run.name || run.heading || run.goal, vocab); }
@@ -31,17 +41,17 @@
   // Older handoffs carry no run link; a chain handoff's title is "chain <state>: <goal>", cut short with "…".
   function handoffRunKey(h, runs) {
     runs = Array.isArray(runs) ? runs : [];
-    if (h.run) return runs.some(function (r) { return runKey(r) === h.run; }) ? h.run : null;
+    if (h.run) { var linked = runs.filter(function (r) { return sameRunKey(h.run, runKey(r)); })[0]; return linked ? runKey(linked) : null; }
     var m = CHAIN_TITLE.exec(h.title || "");
     if (!m || !m[1].trim()) return null;
     var lead = m[1].trim(), slug = projectOf(h.store);
-    var r = runs.filter(function (r) { return r.slug === slug && plainGoal(r).indexOf(lead) === 0; })
+    var r = runs.filter(function (r) { return projectName(r.slug) === slug && plainGoal(r).indexOf(lead) === 0; })
       .sort(function (a, b) { return toMs(b.started) - toMs(a.started); })[0];
     return r ? runKey(r) : null;
   }
 
   root.EngramRuns = {
-    toMs: toMs, runKey: runKey, splitRunKey: splitRunKey, generationFile: generationFile, generationIndex: generationIndex, projectOf: projectOf, plainTitle: plainTitle, plainGoal: plainGoal, runTitle: runTitle,
+    toMs: toMs, runKey: runKey, sameRunKey: sameRunKey, projectName: projectName, splitRunKey: splitRunKey, generationFile: generationFile, generationIndex: generationIndex, projectOf: projectOf, plainTitle: plainTitle, plainGoal: plainGoal, runTitle: runTitle,
     handoffTitle: handoffTitle, isFinishedChain: isFinishedChain, handoffRunKey: handoffRunKey,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

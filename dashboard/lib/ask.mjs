@@ -11,6 +11,7 @@ import { deriveTitle } from "./app-text.mjs";
 import { dashboardConfig } from "./work-read.mjs";
 import { runTranscript } from "./transcript.mjs";
 import { scrub, scrubTree } from "./scrub.mjs";
+import "./shared/runs.js";
 
 const { readRun, processAlive, newestTorch, runState, childEnv, allRunDirs, isRunDir, isCleared, execCwd } = await importChainApi();
 
@@ -249,7 +250,7 @@ export function ask({ cwd, runDir, thread, text, who, state }) {
   let dir = null;
   if (thread !== undefined) {
     dir = threadDir(thread);
-    if (!dir || readJson(metaPath(dir))?.run !== runKey) return { status: 404, body: { error: `no concierge thread ${thread}` } };
+    if (!dir || !globalThis.EngramRuns.sameRunKey(readJson(metaPath(dir))?.run, runKey)) return { status: 404, body: { error: `no concierge thread ${thread}` } };
     reap(dir);
   }
   const used = dir ? readTurns(dir).filter((t) => t.role === "teammate").length : 0;

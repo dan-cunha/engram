@@ -4,6 +4,7 @@ import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 export const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dashboard");
 
@@ -14,7 +15,7 @@ export function env() {
   mkdirSync(join(proj, ".git"), { recursive: true });
   return { base, cfg, proj };
 }
-export const savedDir = (e) => join(e.cfg, "torch", "saved", "proj");
+export const savedDir = (e) => join(e.cfg, "torch", "saved", projectKey(e.proj));
 
 export function eng(e, args, input) {
   return execFileSync(BIN, args, {
