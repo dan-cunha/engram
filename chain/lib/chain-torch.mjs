@@ -31,9 +31,11 @@ export function isStalledTorch(body) {
   return moved !== null && moved.text.toLowerCase().replace(/[^a-z0-9]/g, "") === "none";
 }
 
+const BLOCKED_MARK = /^(?:[-*]\s+)?(?:\*\*BLOCKED(?::\*\*|\*\*:)|BLOCKED:)\s*/;
+
 export function blockedState(body) {
   const next = nextAction(body);
-  if (!next || !next.text.startsWith("BLOCKED:")) return null;
+  if (!next || !BLOCKED_MARK.test(next.text)) return null;
   const under = body.split("\n")[next.line + 1];
   return { line: next.line, answered: /^Answer:/.test(under || "") };
 }
@@ -61,7 +63,7 @@ export function blockTriage(runDir, below = Infinity) {
 }
 
 export function blockedQuestion(body) {
-  return blockedState(body) ? nextAction(body).text.replace(/^BLOCKED:\s*/, "") : null;
+  return blockedState(body) ? nextAction(body).text.replace(BLOCKED_MARK, "") : null;
 }
 
 export const questionHash = (text) => createHash("sha256").update(String(text ?? "")).digest("hex").slice(0, 12);

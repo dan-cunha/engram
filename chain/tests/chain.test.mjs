@@ -6,7 +6,7 @@ import { join, dirname, basename } from "node:path";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { readRun, ChainError, generationName, readDriverPid, cutThreshold } from "../lib/chain-core.mjs";
-import { blockedState, nextAction, isStalledTorch, stallCounts } from "../lib/chain-torch.mjs";
+import { blockedState, blockedQuestion, nextAction, isStalledTorch, stallCounts } from "../lib/chain-torch.mjs";
 import {
   costSoFar, readDriverEvents, tailEvents, attemptsOf, feedFrom, lineAt, readRunFile, transcriptPath, runAssets, readRunAsset, isBlockingRateStatus,
 } from "../lib/chain-log.mjs";
@@ -264,6 +264,17 @@ test("## Next parsing handles the inline heading, the line under it, and BLOCKED
   assert.equal(blockedState("# g\n## Next   do it"), null);
   assert.deepEqual(blockedState("# g\n## Next   BLOCKED: which?\n## Where x"), { line: 1, answered: false });
   assert.deepEqual(blockedState("# g\n## Next   BLOCKED: which?\nAnswer: A\n## Where x"), { line: 1, answered: true });
+});
+
+test("BLOCKED is recognised as a list item or bold, and not in mid-sentence prose", () => {
+  for (const next of ["- BLOCKED: which?", "* BLOCKED: which?", "**BLOCKED:** which?", "**BLOCKED**: which?", "- **BLOCKED:** which?", "   - BLOCKED: which?"]) {
+    assert.deepEqual(blockedState(`# g\n## Next\n${next}\n## Where x`), { line: 2, answered: false }, next);
+    assert.equal(blockedQuestion(`# g\n## Next\n${next}\n## Where x`), "which?", next);
+  }
+  assert.deepEqual(blockedState("# g\n## Next\n- BLOCKED: which?\nAnswer: A\n## Where x"), { line: 2, answered: true });
+  for (const next of ["we are BLOCKED: on CI", "Not BLOCKED: keep going", "- fix the BLOCKED: state", "**BLOCKED** which?"]) {
+    assert.equal(blockedState(`# g\n## Next\n${next}\n## Where x`), null, next);
+  }
 });
 
 test("inspection: STOP, blocked, DONE, torch, over-cap torch, and nothing", () => {
