@@ -1,14 +1,14 @@
 ---
 name: dashboard
-description: Use when the user asks to open or show the engram dashboard, to watch a chain run, or to read the dashboard API from the shell.
+description: Use when the user asks to open or show the dashboard, to watch a chain run, or to read the dashboard API from the shell.
 ---
 
-# /engram:dashboard
+# /dashboard:dashboard
 
 1. Start the server with the Bash tool, `run_in_background: true`, from the project directory whose store you want:
 
    ```
-   engram dashboard
+   dashboard dashboard
    ```
 
    Never run it in the foreground: the server lives until its tab stops heartbeating, so a foreground call hangs.
@@ -19,10 +19,10 @@ description: Use when the user asks to open or show the engram dashboard, to wat
 
 `tab=work` in the URL fragment (`#t=<token>&tab=work`) opens the Work tab; add `&run=<slug>/<run>` to open that chain run in its focus panel. `tab=chain` still works and lands on Work.
 
-To read the API of the always-on dashboard (the store of the directory it was started in, not a plain `engram dashboard`), use `engram api <path>` (e.g. `engram api /api/ping`); never read the token file in a shell command.
+To read the API of the always-on dashboard (the store of the directory it was started in, not a plain `dashboard dashboard`), use `dashboard api <path>` (e.g. `dashboard api /api/ping`); never read the token file in a shell command.
 
 Failures, reported in one line each:
-- `engram: command not found` — the engram plugin's `bin/` is not on PATH; enable the engram plugin and restart Claude Code.
+- `dashboard: command not found` — the dashboard plugin's `bin/` is not on PATH; enable the dashboard plugin and restart Claude Code.
 - The task exits before the URL line — show its last output lines; do not retry.
 
 The server exits about a minute after the tab closes. That task-completion notice is expected: do not relaunch and do not report it unless asked.

@@ -6,7 +6,6 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { findProjectRoot, projectStoreDir } from "../lib/paths-config.mjs";
-import { deriveTitle } from "../lib/app-text.mjs";
 
 function mk(...parts) {
   const p = join(...parts);
@@ -52,16 +51,6 @@ test("findProjectRoot: no marker → cwd", () => {
   const deep = mk(base, "x", "y");
   assert.equal(findProjectRoot(deep), deep);
   rmSync(base, { recursive: true, force: true });
-});
-
-test("deriveTitle: goal line, label-stripped, length-capped at a word boundary", () => {
-  assert.equal(deriveTitle("# cut handoffs to torches\n\n## Next ..."), "cut handoffs to torches");
-  assert.equal(deriveTitle("Handoff: PROJ-1 do the thing"), "PROJ-1 do the thing");
-  assert.equal(deriveTitle("/goal Done when: PROJ-1 tests pass\n\nNext ..."), "PROJ-1 tests pass");
-  const long = deriveTitle("# " + "alpha beta gamma delta ".repeat(6));
-  assert.ok(long.length <= 57 && long.endsWith("…"), `capped with ellipsis: ${long}`);
-  assert.ok(!long.includes("  "), "whitespace collapsed");
-  assert.equal(deriveTitle(""), "untitled");
 });
 
 test("findProjectRoot: ENGRAM_ROOT overrides only the memory store", () => {

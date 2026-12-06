@@ -53,3 +53,11 @@ test("chain's project root and config lookups match engram's, .engram markers in
 test("chain's terminal-wave is torch's terminal-wave", { skip: !existsSync(TORCH_TERMINAL_WAVE) && "no torch sibling" }, () => {
   assert.equal(readFileSync(CHAIN_TERMINAL_WAVE, "utf8"), readFileSync(TORCH_TERMINAL_WAVE, "utf8"));
 });
+
+for (const file of ["paths-config.mjs", "torch-forward.mjs"]) {
+  const ENGRAM_COPY = new URL(`../../engram/lib/${file}`, import.meta.url);
+  const DASHBOARD_COPY = new URL(`../lib/${file}`, import.meta.url);
+  test(`dashboard's ${file} is engram's ${file}`, { skip: !existsSync(ENGRAM_COPY) && "no engram sibling" }, () => {
+    assert.equal(readFileSync(DASHBOARD_COPY, "utf8"), readFileSync(ENGRAM_COPY, "utf8"));
+  });
+}

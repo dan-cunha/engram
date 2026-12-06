@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "engram",
-  "description": "Claude Code plugins: engram (memory), torch (session handoffs), chain (headless chain runner), lane (response contract), recall (past conversations), decision-review (decision decks)",
+  "description": "Claude Code plugins: engram (memory), torch (session handoffs), chain (headless chain runner), dashboard (local web dashboard), lane (response contract), recall (past conversations), decision-review (decision decks)",
   "owner": {
     "name": "Dan da Cunha",
     "url": "https://github.com/dan-cunha"
@@ -23,6 +23,12 @@
       "name": "chain",
       "description": "Headless chain runner and in-pane keep-going hooks",
       "source": "./chain",
+      "category": "context-management"
+    },
+    {
+      "name": "dashboard",
+      "description": "Local web dashboard for engram, torch and chain: chain runs, the Work board, sessions and findings",
+      "source": "./dashboard",
       "category": "context-management"
     },
     {

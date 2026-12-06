@@ -22,4 +22,4 @@ The condition is `$ARGUMENTS`. When the user asked in prose, write the `Done whe
    chain start <run> --detach
    ```
 
-4. Reply with the run dir and `chain status <run>` (`chain status <run> --json` for machine-readable state) as the way to read the run. With the engram plugin installed, the dashboard (`engram dashboard`, then the Work tab, where a run opens in a drawer) also shows it.
+4. Reply with the run dir and `chain status <run>` (`chain status <run> --json` for machine-readable state) as the way to read the run. With the dashboard plugin installed, the dashboard (`dashboard dashboard`, then the Work tab, where a run opens in a drawer) also shows it.
