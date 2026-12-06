@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { globalStoreDir, projectStoreDir } from "../../lib/paths-config.mjs";
@@ -72,10 +72,14 @@ function gitignoreProjectStore(storeDir) {
 }
 
 function writeRecordAtomically(path, content) {
-  const tempPath = `${path}.${process.pid}.tmp`;
+  const existing = existsSync(path) ? { target: realpathSync(path), stats: statSync(path) } : null;
+  if (existing?.stats.nlink > 1) return writeFileSync(existing.target, content);
+  const target = existing?.target ?? path;
+  const tempPath = `${target}.${process.pid}.tmp`;
   try {
     writeFileSync(tempPath, content);
-    renameSync(tempPath, path);
+    if (existing) chmodSync(tempPath, existing.stats.mode & 0o7777);
+    renameSync(tempPath, target);
   } catch (error) {
     rmSync(tempPath, { force: true });
     throw error;
