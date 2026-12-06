@@ -117,7 +117,7 @@ test("a bad global store does not hide the project index, and the reverse", with
   rmSync(join(s.projectStore, "INDEX.md"));
   record(s.globalStore, "tabs", "Sam uses tabs.");
   mkdirSync(join(s.projectStore, "broken.md"), { recursive: true });
-  assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${globalHeading(s)}\n- [tabs] Sam uses tabs.`);
+  assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${globalHeading(s)}\n- [tabs] Sam uses tabs.\n\n${projectHeading(s)}\n- [port] Dev server is on 5173.`);
 }));
 
 test("headings print an absolute folder when CLAUDE_CONFIG_DIR is relative", withScaffold((s) => {
