@@ -8,7 +8,8 @@
 // away. It would pass while the invariant was broken.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -116,8 +117,12 @@ function hashTree(dir) {
 test("running every command leaves rules/ byte identical", () => {
   const dir = join(ROOT, "rules");
   const before = hashTree(dir);
+  const styleDir = mkdtempSync(join(tmpdir(), "lane-styles-"));
+  const env = { ...process.env, LANE_STYLE_DIR: styleDir };
+  delete env.LANE_RULES_DIR;
   for (const args of [["build", "--reader", "ada"], ["build", "--check", "--reader", "ada"], ["build"], ["build", "--check"], ["rules"], ["rules", "--status", "pending"], ["status"], ["help"], ["bogus"]]) {
-    try { execFileSync(BIN, args, { encoding: "utf8", stdio: "pipe" }); } catch { /* non-zero exit is fine; a write is not */ }
+    try { execFileSync(BIN, args, { encoding: "utf8", stdio: "pipe", env }); } catch { /* non-zero exit is fine; a write is not */ }
   }
+  rmSync(styleDir, { recursive: true, force: true });
   assert.deepEqual(hashTree(dir), before, "a lane command changed rules/");
 });

@@ -11,7 +11,6 @@ import { execFileSync } from "node:child_process";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = join(ROOT, "bin", "lane");
-const SHIPPED_STYLE_DIR = join(ROOT, "output-styles");
 const STYLE_DIR = mkdtempSync(join(tmpdir(), "lane-styles-"));
 const STYLE = join(STYLE_DIR, "lane.md");
 
@@ -22,13 +21,16 @@ beforeEach(() => {
 
 after(() => rmSync(STYLE_DIR, { recursive: true, force: true }));
 
-function withStyleDir(opts) {
-  const env = { ...(opts.env ?? process.env) };
-  env.LANE_STYLE_DIR ??= STYLE_DIR;
-  return { ...opts, env };
+function spawnEnv({ env: base = process.env, rulesDir, styleDir = STYLE_DIR } = {}) {
+  const env = { ...base };
+  delete env.LANE_RULES_DIR;
+  delete env.LANE_STYLE_DIR;
+  if (rulesDir) env.LANE_RULES_DIR = rulesDir;
+  if (styleDir) env.LANE_STYLE_DIR = styleDir;
+  return env;
 }
 function lane(args, opts = {}) {
-  return execFileSync(BIN, args, { encoding: "utf8", stdio: "pipe", ...withStyleDir(opts) });
+  return execFileSync(BIN, args, { encoding: "utf8", stdio: "pipe", env: spawnEnv(opts) });
 }
 function laneFail(args, opts = {}) {
   try {
@@ -52,7 +54,7 @@ test("build is deterministic", () => {
 });
 
 test("the committed style is in sync with rules/", () => {
-  const out = lane(["build", "--check"], { env: { ...process.env, LANE_STYLE_DIR: SHIPPED_STYLE_DIR } });
+  const out = lane(["build", "--check"], { styleDir: null });
   assert.match(out, /in sync/);
 });
 
@@ -101,7 +103,7 @@ test("a retired rule drops out of the style", () => {
   const d = tmpRules();
   const p = join(d, "caps.md");
   writeFileSync(p, readFileSync(p, "utf8").replace("status: active", "status: retired"));
-  lane(["build"], { env: { ...process.env, LANE_RULES_DIR: d } });
+  lane(["build"], { rulesDir: d });
   const style = readFileSync(STYLE, "utf8");
   assert.doesNotMatch(style, /Never a numbered menu/);
   assert.match(style, /Line 1 is the answer/, "other rules unaffected");
@@ -110,10 +112,30 @@ test("a retired rule drops out of the style", () => {
 
 test("LANE_RULES_DIR does not relocate the build target", () => {
   const d = tmpRules();
-  lane(["build"], { env: { ...process.env, LANE_RULES_DIR: d } });
+  lane(["build"], { rulesDir: d });
   assert.ok(!existsSync(join(d, "..", "output-styles")), "must not write beside the relocated rules dir");
   assert.ok(existsSync(STYLE), "style compiles into LANE_STYLE_DIR, not beside the rules dir");
   rmSync(d, { recursive: true, force: true });
+});
+
+test("a style dir that is missing or is the rules dir is refused, naming the variables", () => {
+  const missing = join(STYLE_DIR, "nope");
+  const r = laneFail(["build"], { styleDir: missing });
+  assert.ok(r);
+  assert.match(r.stderr, /LANE_STYLE_DIR/);
+  assert.match(r.stderr, /does not exist/);
+  const d = tmpRules();
+  const same = laneFail(["build"], { rulesDir: d, styleDir: d });
+  assert.ok(same);
+  assert.match(same.stderr, /LANE_STYLE_DIR/);
+  assert.match(same.stderr, /LANE_RULES_DIR/);
+  assert.ok(!existsSync(join(d, "lane.md")), "must not write into the rules dir");
+  rmSync(d, { recursive: true, force: true });
+});
+
+test("build names the file it wrote", () => {
+  assert.ok(lane(["build"]).includes(STYLE));
+  assert.ok(lane(["build", "--check"]).includes("in sync"));
 });
 
 test("malformed rules fail loudly rather than silently dropping", () => {
@@ -128,7 +150,7 @@ test("malformed rules fail loudly rather than silently dropping", () => {
     const d = tmpRules();
     const p = join(d, "caps.md");
     writeFileSync(p, mutate(readFileSync(p, "utf8")));
-    const r = laneFail(["build"], { env: { ...process.env, LANE_RULES_DIR: d } });
+    const r = laneFail(["build"], { rulesDir: d });
     assert.ok(r, `${name}: should exit non-zero`);
     assert.match(r.stderr, /^ERROR/m, `${name}: should print an actionable ERROR`);
     if (re) assert.match(r.stderr, re, name);
@@ -140,14 +162,14 @@ test("duplicate order in a section is rejected", () => {
   const d = tmpRules();
   const p = join(d, "caps.md");
   writeFileSync(p, readFileSync(p, "utf8").replace("order: 50", "order: 10"));
-  const r = laneFail(["build"], { env: { ...process.env, LANE_RULES_DIR: d } });
+  const r = laneFail(["build"], { rulesDir: d });
   assert.ok(r);
   assert.match(r.stderr, /both claim shape\/10/);
   rmSync(d, { recursive: true, force: true });
 });
 
 test("a missing rules dir fails actionable, not opaque", () => {
-  const r = laneFail(["build"], { env: { ...process.env, LANE_RULES_DIR: "/nonexistent/lane-rules" } });
+  const r = laneFail(["build"], { rulesDir: "/nonexistent/lane-rules" });
   assert.ok(r);
   assert.match(r.stderr, /ERROR: rules directory not found/);
   assert.match(r.stderr, /LANE_RULES_DIR/);
@@ -158,7 +180,7 @@ function ruleWithBody(dir, id, body) {
   writeFileSync(p, readFileSync(p, "utf8").replace(/(\n---\n)[\s\S]*$/, `$1${body}\n`));
 }
 function laneEnv(d) {
-  return { env: { ...process.env, LANE_RULES_DIR: d } };
+  return { rulesDir: d };
 }
 
 test("default build says the user, never the name", () => {
