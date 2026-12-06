@@ -169,13 +169,17 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   if (!next) {
     const queued = findQueued(message) !== null;
     const tasksMeanOpen = () => idsMeanOpen(openTaskIds());
-    if (quiet) return current.armed && !current.parked.length && !queued && !tasksMeanOpen() ? { verdict: null, state: stretchEnded(current), end: "finished" } : none;
+    if (quiet) {
+      if (!current.armed || queued || tasksMeanOpen()) return none;
+      return current.parked.length ? endedParked(current, [], now) : { verdict: null, state: stretchEnded(current), end: "finished" };
+    }
     if (current.armed && queued && tasksMeanOpen()) {
       return stopHookActive ? idle : { ...idle, state: { ...current, heldTorch: null, heldNoticed: null } };
     }
     const end = current.armed ? (current.parked.length ? "parked" : "finished") : null;
     return { verdict: null, state: end ? stretchEnded(humanTurn(current)) : humanTurn(current), end };
   }
+  if (quiet && current.armed && current.parked.length) return endedParked(current, [...parsed.stepsAbove, next.text], now);
   const parks = needsUser(next.text, policy) || (current.verifyFirst === true && asksCheck);
   const wantsTorch = next.torch || tokensUnreadable || (tokens ?? 0) >= cfg.pause_cut_tokens;
   if (!current.armed && cfg.inline_requires_arm !== false && (parks || cfg.torch_requires_arm !== false || !wantsTorch)) return idle;
