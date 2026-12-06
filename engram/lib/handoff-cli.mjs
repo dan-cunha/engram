@@ -54,7 +54,7 @@ const HANDLERS = {
   fit: (flags, pos, argv) => forward(argv),
   torch: (flags, pos, argv) => forward(argv),
   stash: (flags, pos, argv) => forward(argv),
-  config: cmdConfig,
+  ...(USAGE.config ? { config: cmdConfig } : {}),
 };
 
 export function main(argv) {

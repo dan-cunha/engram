@@ -57,10 +57,22 @@ test("engram stash passes argv, stdin, stderr and the exit code through to the t
 test("resume, fit and config prepare are forwarded to the torch CLI", (t) => {
   const sb = sandbox(t);
   const stub = sb.makeStub(join(sb.base, "stub"));
+  writeFileSync(join(dirname(stub), "commands.mjs"), `export const handoffCommands = () => [];
+export const configPrepareCommand = (prog) => ({ name: "config", order: 21, flags: { json: "bool" }, usage: prog + " config prepare --json" });
+`);
   const env = { TORCH_CLI: stub };
   assert.deepEqual(runEngram(sb, ["resume", "wip", "--json"], { env }).stub.argv, ["resume", "wip", "--json"]);
   assert.deepEqual(runEngram(sb, ["fit", "--max", "10", "x"], { env }).stub.argv, ["fit", "--max", "10", "x"]);
   assert.deepEqual(runEngram(sb, ["config", "prepare", "--json"], { env }).stub.argv, ["config", "prepare", "--json"]);
+});
+
+test("engram config is an unknown command when the torch CLI registers no config command", (t) => {
+  const sb = sandbox(t);
+  const stub = sb.makeStub(join(sb.base, "stub"));
+  const r = runEngram(sb, ["config"], { env: { TORCH_CLI: stub } });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /unknown command: config/);
+  assert.doesNotMatch(r.stderr, /undefined/);
 });
 
 test("engram torch reaches the torch CLI with its command word, and the torch CLI is told to speak as engram", (t) => {

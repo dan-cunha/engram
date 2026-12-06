@@ -426,6 +426,11 @@ test("a torch library that will not load asks for engram/torch commands it canno
   assert.match(reasonOf(bash("engram stash --yes x"), broken), /failed to load/);
   assert.equal(decide(bash("cd /x && torch resume my-slug"), broken), "ask");
   assert.equal(decide(bash("dashboard stash --yes x"), broken), "ask");
+  assert.equal(decide(bash("dashboard resume my-slug"), broken), "ask");
+  assert.equal(decide(bash("dashboard dashboard --no-open"), broken), null);
+  assert.equal(decide(bash("dashboard state --json"), broken), null);
+  assert.equal(decide(bash("dashboard chain status"), broken), null);
+  assert.equal(decide(bash("engram dashboard"), broken), "ask");
   assert.equal(decide(bash("ls .engram && node -v"), broken), null);
   assert.equal(decide(bash('echo "engram stash --yes x"'), broken), null);
 });

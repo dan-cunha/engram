@@ -71,7 +71,8 @@ function isStorePath(p, cwd = process.cwd()) {
 // doesn't trip the gate. The exec tools carry code whose strings hold the commands,
 // so any `engram <args>`, `dashboard <args>` or `torch <args>` in the code counts, except inside a comment.
 const INVOCATION_TOKEN = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
-const STORE_BINARY = /^["']?(?:\S*\/)?(?:engram|dashboard|torch)["']?$/;
+const STORE_BINARY = /^["']?(?:\S*\/)?(engram|dashboard|torch)["']?$/;
+const DASHBOARD_STORE_ALIASES = ["stash", "resume"];
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const REDIRECTION = /^\d*[<>]/;
 const REDIRECTION_OPERATOR = /^\d*[<>]+$/;
@@ -127,43 +128,47 @@ function engramArguments(segment) {
     i++;
     while (at(i)?.startsWith("-")) i += valueOptions.includes(tokens[i]) ? 2 : 1;
   }
-  if (!STORE_BINARY.test(at(i) ?? "")) return null;
+  const binary = STORE_BINARY.exec(at(i) ?? "")?.[1];
+  if (!binary) return null;
   for (const token of stream) tokens.push(token);
-  return withoutRedirections(tokens.slice(i + 1));
+  return { binary, args: withoutRedirections(tokens.slice(i + 1)) };
 }
 
 const isKnownCommand = (token) => knownCommandNames.some((name) => new RegExp(`^${esc(name)}(?!\\w)`).test(token.replace(/^["']/, "")));
 
-function invocationReason(args) {
+const couldWriteWhenUnclassified = (binary, command) =>
+  binary === "dashboard" ? DASHBOARD_STORE_ALIASES.some((alias) => new RegExp(`^${alias}(?!\\w)`).test(command)) : !isKnownCommand(command);
+
+function invocationReason(binary, args) {
   if (commandWritesStore(args)) return STASH_COMMAND_REASON;
-  if (handoffUnloadable && args.length > 0 && !isKnownCommand(args[0])) return UNCLASSIFIED_COMMAND_REASON;
+  if (handoffUnloadable && args.length > 0 && couldWriteWhenUnclassified(binary, args[0].replace(/^["']/, ""))) return UNCLASSIFIED_COMMAND_REASON;
   return null;
 }
 
 function bashInvocationReason(cmd) {
   for (const segment of commandSegments(cmd)) {
-    const args = engramArguments(segment);
-    const reason = args && invocationReason(args);
+    const invocation = engramArguments(segment);
+    const reason = invocation && invocationReason(invocation.binary, invocation.args);
     if (reason) return reason;
   }
   return null;
 }
 
-const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(?:engram|dashboard|torch)\s+([^;|&\n]*)/g;
-const EXEC_INVOCATION = /\b(?:engram|dashboard|torch)\s+([^;|&\n]*)/g;
+const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(engram|dashboard|torch)\s+([^;|&\n]*)/g;
+const EXEC_INVOCATION = /\b(engram|dashboard|torch)\s+([^;|&\n]*)/g;
 
 function* execInvocationArguments(code) {
-  for (const [, , literal, bareArguments] of code.matchAll(EXEC_CODE_UNIT)) {
-    if (bareArguments !== undefined) yield bareArguments;
+  for (const [, , literal, bareBinary, bareArguments] of code.matchAll(EXEC_CODE_UNIT)) {
+    if (bareArguments !== undefined) yield [bareBinary, bareArguments];
     else if (literal !== undefined) {
-      for (const [, literalArguments] of literal.replace(/\\(["'`])/g, "$1").matchAll(EXEC_INVOCATION)) yield literalArguments;
+      for (const [, binary, literalArguments] of literal.replace(/\\(["'`])/g, "$1").matchAll(EXEC_INVOCATION)) yield [binary, literalArguments];
     }
   }
 }
 
 function execInvocationReason(code) {
-  for (const args of execInvocationArguments(code)) {
-    const reason = invocationReason(withoutRedirections([...tokensOf(args)]));
+  for (const [binary, args] of execInvocationArguments(code)) {
+    const reason = invocationReason(binary, withoutRedirections([...tokensOf(args)]));
     if (reason) return reason;
   }
   return null;
