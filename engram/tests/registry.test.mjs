@@ -59,7 +59,7 @@ test("flag allowlists derive from the declarations", () => {
   assert.deepEqual(CMD_FLAGS.chain, ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost", "detach", "cut", "worktree", "json", "reason"]);
   assert.deepEqual(SUBCOMMAND_FLAGS.chain, {
     new: ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost"],
-    start: ["detach", "cut", "worktree"],
+    start: ["detach", "cut", "worktree", "max-gens", "max-cost"],
     status: ["json"], stop: [], answer: [], close: ["reason"],
   });
 });

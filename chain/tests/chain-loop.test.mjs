@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, basename } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { repeatedNext } from "../lib/chain-torch.mjs";
-import { costSoFar } from "../lib/chain-log.mjs";
+import { costSoFar, readDriverEvents } from "../lib/chain-log.mjs";
 import { runState, generationState } from "../lib/chain-runs.mjs";
 import { runChain, answerBlocked } from "../lib/chain-supervisor.mjs";
 import { listStashes, listAllStashes } from "../../torch/lib/stash.mjs";
@@ -553,6 +553,7 @@ test("a repeated BLOCKED Next is left to the triage flow, not the repeated-Next 
   done(w);
 });
 
+const init = (session) => ({ type: "system", subtype: "init", session_id: session });
 const movedTorch = (k) => `# g\n\n## Next   step ${k + 1}\n## Moved  clause ${k}`;
 
 test("loop: a run with no recorded cap stops at the default 10 generations", async () => {
@@ -572,13 +573,57 @@ test("loop: a run with no recorded cap stops at the default 10 generations", asy
 test("loop: three generations in a row that move nothing stop the chain with the reason in the log and the tell", async () => {
   const w = world();
   const runDir = startRun(w);
-  for (const k of [1, 2, 3, 4]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), `# g\n\n## Next   go ${k}\n## Moved  none`), out: [result(0.1)] });
+  for (const k of [1, 2, 3, 4, 5]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), `# g\n\n## Next   go ${k}\n## Moved  none`), out: [result(0.1)] });
   const h = harness();
-  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 3 });
-  assert.equal(calls(w), 3);
-  assert.ok(h.logs.some((l) => /chain stopped at generation 3: stalled, 3 generations in a row moved nothing; torch stashed/.test(l)));
-  assert.ok(h.tells.some((m) => /stopped at generation 3: stalled, 3 generations in a row moved nothing/.test(m)));
-  assert.ok(listStashes(w.proj).some((s) => s.name.startsWith("chain-stalled") && /go 3/.test(s.body)));
+  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 4 });
+  assert.equal(calls(w), 4);
+  assert.ok(h.logs.some((l) => /stopped after generation 4: stalled, 3 generations in a row moved nothing; torch stashed/.test(l)));
+  assert.ok(h.tells.some((m) => /stopped after generation 4: stalled, 3 generations in a row moved nothing/.test(m)));
+  assert.ok(listStashes(w.proj).some((s) => s.name.startsWith("chain-stalled") && /go 4/.test(s.body)));
+  assert.deepEqual(readDriverEvents(runDir).filter((e) => e.kind === "stalled").map((e) => e.gen), [4]);
+  done(w);
+});
+
+test("loop: a due review runs, and the generation after it gets its chance, before three stalled generations stop the chain", async () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { stall_review_gens: 3 } });
+  for (const k of [1, 2, 3, 4, 5, 6]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), `# g\n\n## Next   go ${k}\n## Moved  none`), out: [result(0.1)] });
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "stalled", generations: 5 });
+  assert.deepEqual([1, 2, 3, 4, 5].map((k) => /Review generation/.test(promptOf(w, k))), [false, false, false, true, false]);
+  done(w);
+});
+
+test("loop: an untriaged BLOCKED hand-off with Moved none takes the blocked path and never counts as stalled", async () => {
+  const w = world();
+  const runDir = startRun(w);
+  const blocked = "# g\n\n## Next   BLOCKED: which branch?\n## Moved  none";
+  for (const k of [1, 2, 3]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), blocked.replace("branch", `branch ${k}`)), out: [result(0.1)] });
+  const h = harness();
+  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "blocked", generations: 2 });
+  assert.match(promptOf(w, 2), /Triage generation/);
+  assert.ok(h.tells.at(-1).includes('answer "<text>"'));
+  assert.ok(listStashes(w.proj).some((s) => s.name.startsWith("chain-blocked")));
+  done(w);
+});
+
+test("loop: a run with no recorded cap, blocked past generation 10, gets the default added to the generations it already ran", async () => {
+  const w = world();
+  const runDir = startRun(w);
+  const run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
+  delete run.budgets.max_gens;
+  writeFileSync(join(runDir, "run.json"), JSON.stringify(run));
+  for (let k = 1; k <= 14; k++) writeFileSync(join(runDir, `gen-${k}.torch.md`), `${movedTorch(k)}\n`);
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.01)] });
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "done", generations: 15 });
+  assert.equal(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets.max_gens, 24);
+  done(w);
+});
+
+test("loop: a non-numeric max_gens or max_cost_usd is ignored, so it can neither disable the cap nor trip a budget", async () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_gens: "lots", max_cost_usd: "free" } });
+  for (let k = 1; k <= 11; k++) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), movedTorch(k)), out: [result(5)] });
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "capped", generations: 10 });
   done(w);
 });
 
@@ -599,7 +644,8 @@ test("loop: DONE followed by a failing check counts toward the stall bound inste
   const h = harness();
   assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 3 });
   assert.equal(calls(w), 3);
-  assert.ok(h.logs.some((l) => /stalled, 3 generations in a row moved nothing/.test(l)));
+  assert.ok(h.logs.some((l) => /the Done-when check failed 3 times in a row, last exit 1/.test(l)));
+  assert.doesNotMatch(h.logs.join("\n"), /moved nothing/);
   done(w);
 });
 
@@ -612,6 +658,38 @@ test("loop: an optional dollar budget stops the chain once accumulated cost reac
   assert.equal(calls(w), 3);
   assert.ok(h.logs.some((l) => /budget reached, \$0\.30 spent of the \$0\.25 cost budget/.test(l)));
   assert.ok(listStashes(w.proj).some((s) => s.name.startsWith("chain-budget-reached")));
+  assert.ok(h.tells.some((m) => m.includes(`start ${runDir} --max-cost <usd>`)));
+  assert.deepEqual(readDriverEvents(runDir).filter((e) => e.kind === "budget-reached").map((e) => e.gen), [3]);
+  done(w);
+});
+
+test("loop: a run already past its budget launches nothing on restart", async () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_cost_usd: 0.25 } });
+  for (let k = 1; k <= 5; k++) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), movedTorch(k)), out: [result(0.1)] });
+  await runChain(runDir, harness().opts);
+  assert.equal(calls(w), 3);
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "budget-reached", generations: 3 });
+  assert.equal(calls(w), 3);
+  done(w);
+});
+
+test("loop: the budget is checked before each retry of a generation too", async () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_cost_usd: 0.25, retries_per_gen: 3 } });
+  for (let k = 1; k <= 4; k++) call(w, k, { out: [init(`s${k}`), result(0.2)] });
+  assert.deepEqual(await runChain(runDir, harness().opts), { outcome: "budget-reached", generations: 0 });
+  assert.equal(calls(w), 2);
+  done(w);
+});
+
+test("loop: a failed check after DONE keeps its output for a restart and for the stash", async () => {
+  const w = world();
+  const runDir = startRun(w, { check: "echo boom-output; exit 4" });
+  for (const k of [1, 2, 3, 4]) call(w, k, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  await runChain(runDir, harness().opts);
+  assert.match(readFileSync(join(runDir, "check-failure.json"), "utf8"), /boom-output/);
+  assert.ok(listStashes(w.proj).some((s) => s.name.startsWith("chain-stalled") && /Last check output \(exit 4\)\nboom-output/.test(s.body)));
   done(w);
 });
 
@@ -630,5 +708,17 @@ test("loop: a generation that reports no cost cannot trip the budget, and the st
   const h = harness();
   assert.deepEqual(await runChain(runDir, h.opts), { outcome: "capped", generations: 2 });
   assert.ok(h.tells.some((m) => /capped: 2 generations ran without DONE; the \$1 cost budget could not count generations 1, 2: cost unavailable/.test(m)));
+  assert.ok(h.tells.some((m) => m.includes(`start ${runDir} --max-gens <n>`)));
+  done(w);
+});
+
+test("loop: one attempt that reported no cost is enough to flag its generation", async () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_cost_usd: 5, max_gens: 1, retries_per_gen: 1 } });
+  call(w, 1, { out: [init("a"), say("no result event")] });
+  call(w, 2, { sh: heredoc(join(runDir, "gen-1.torch.md"), movedTorch(1)), out: [init("b"), result(0.1)] });
+  const h = harness();
+  assert.equal((await runChain(runDir, h.opts)).outcome, "capped");
+  assert.ok(h.tells.some((m) => /could not count generation 1: cost unavailable/.test(m)));
   done(w);
 });

@@ -1163,14 +1163,14 @@ test("the review block follows the condition, inline and in the pointer fallback
   assert.doesNotMatch(buildPrompt({ ...base, reviewStalledGens: 0, torch: "# g" }), /Review generation/);
 });
 
-test("a stalled chain reviews after stall_review_gens, marks the run dir, and stops at the third generation that moved nothing", async () => {
+test("a stalled chain reviews after stall_review_gens, marks the run dir, and the review does not count toward the stop at three stalled generations", async () => {
   const w = world();
   const runDir = startRun(w);
-  for (const k of [1, 2, 3]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), MOVED_NONE.replace("go", `go ${k}`)), out: [result(0.1)] });
+  for (const k of [1, 2, 3, 4, 5]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), MOVED_NONE.replace("go", `go ${k}`)), out: [result(0.1)] });
   const h = harness();
-  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 3 });
-  const reviewed = [1, 2, 3].map((k) => /Review generation/.test(promptOf(w, k)));
-  assert.deepEqual(reviewed, [false, false, true]);
+  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 4 });
+  const reviewed = [1, 2, 3, 4].map((k) => /Review generation/.test(promptOf(w, k)));
+  assert.deepEqual(reviewed, [false, false, true, false]);
   assert.match(promptOf(w, 3), /no Done-when clause has moved for 2 generations/);
   assert.ok(existsSync(join(runDir, "gen-3.review")));
   assert.ok(h.logs.some((l) => /generation 3 is a review generation: no Done-when clause moved for 2 generations/.test(l)));
