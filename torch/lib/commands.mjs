@@ -3,7 +3,7 @@ export const handoffCommands = (prog) => [
     name: "resume", order: 13,
     flags: { json: "bool", "stash-dir": "value" },
     guard: { writeWithArgument: true },
-    usage: `  ${prog} resume [slug]              list stashed torches, or inject + pop <slug>
+    usage: `  ${prog} resume [slug]              list stashed torches, or inject + pop <slug> (a unique substring works; an ambiguous one is refused)
       --json   with <slug>: pop it and print {ok, name, title, body} as one JSON line instead of injecting (exit 1 and {ok:false, error} if nothing matched)
       --stash-dir <path>   pop from that stash directory instead of this repo's`,
   },

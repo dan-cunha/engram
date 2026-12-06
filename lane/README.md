@@ -12,11 +12,6 @@ lane rules                               list rules + the absolute path to edit
 lane status                              is the style built, in sync, and registered
 ```
 
-The clarity plugin was absorbed here on 2026-08-11 — its nine contract rules are
-now files under `rules/` tagged `source: clarity`. The `clarity/` directory was
-dropped 2026-09-17; the clarity contract's original wording is in this
-repository's git history from before that.
-
 Not built yet: the proceed-token and AskUserQuestion hooks, `lane friction` and the statusline badge.
 
 ## Skills
@@ -46,9 +41,8 @@ signal: …               # optional: the friction signal that catches it
 **Line 1 is the answer.** …
 ```
 
-`status: pending` means the rule is authored but its enforcer isn't built yet, so
-it carries no standing text. A rule with neither a hook nor an easier correct path
-gets no standing text at all — it is caught as friction instead.
+`status: pending` and `status: retired` rules carry no standing text. Every
+`status: active` rule carries standing text, whether or not a hook backs it.
 
 ## lane never writes a rule
 

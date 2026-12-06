@@ -83,11 +83,19 @@ export function writeStash(cwd, { name, title, body, scope = "project", ttl = "3
   return abs;
 }
 
+function resolveStash(all, slug, exact) {
+  const named = all.find((x) => x.name === slug);
+  if (named || exact) return named;
+  const matches = all.filter((x) => x.name.includes(slug));
+  if (matches.length > 1) throw new Error(`"${slug}" matches ${matches.length} stashed torches: ${matches.map((m) => m.name).join(", ")} — name one exactly`);
+  return matches[0];
+}
+
 // Atomic pop: re-verify the file against disk (the SessionStart title list is a
 // cached snapshot — a concurrent session may have popped it), read, delete.
-// Returns null if nothing matched / lost the race.
+// Returns null if nothing matched / lost the race; throws if a substring matches several stashes.
 export function popStash(cwd, slug, dir = stashDir(cwd), { exact = false } = {}) {
-  const s = listStashes(cwd, dir).find((x) => x.name === slug) || (exact ? null : listStashes(cwd, dir).find((x) => x.name.includes(slug)));
+  const s = resolveStash(listStashes(cwd, dir), slug, exact);
   if (!s || !existsSync(s.abs)) return null;
   const { name, title, body } = s;
   removeStashFile(s.abs);
@@ -144,8 +152,7 @@ export function pruneBlockedStashes(cwd, { apply = false, dir = stashDir(cwd), r
 // Retitle a stash in place (frontmatter), preserving body and
 // last_verified — a rename is not a re-verification of the work.
 export function renameStash(cwd, slug, title, dir = stashDir(cwd), { exact = false } = {}) {
-  const list = listStashes(cwd, dir);
-  const s = list.find((x) => x.name === slug) || (exact ? null : list.find((x) => x.name.includes(slug)));
+  const s = resolveStash(listStashes(cwd, dir), slug, exact);
   if (!s) return null;
   writeStash(cwd, { name: s.name, title, body: s.body, scope: s.scope, ttl: s.ttl, last_verified: s.last_verified, run: s.run, kind: s.kind, dir, project: s.project });
   return { name: s.name, title };

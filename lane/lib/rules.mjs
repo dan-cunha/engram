@@ -14,14 +14,22 @@ export function configDir() {
 }
 
 // LANE_RULES_DIR is a READ-ONLY override. No write path consults it — a
-// relocated rules dir cannot be used to build a shadow rule set, because the
-// style always compiles to this plugin's own output-styles/.
+// relocated rules dir cannot be used to build a shadow rule set. Only
+// LANE_STYLE_DIR relocates the build target; the tests use it so they never
+// rewrite the shipped output-styles/.
 export function rulesDir() {
   return process.env.LANE_RULES_DIR || join(PLUGIN_ROOT, "rules");
 }
 
 export function styleDir() {
-  return join(PLUGIN_ROOT, "output-styles");
+  const override = process.env.LANE_STYLE_DIR;
+  if (!override) return join(PLUGIN_ROOT, "output-styles");
+  const dir = resolve(override);
+  if (!existsSync(dir)) throw new Error(`ERROR: LANE_STYLE_DIR does not exist: ${dir}`);
+  if (dir === resolve(rulesDir())) {
+    throw new Error(`ERROR: LANE_STYLE_DIR and LANE_RULES_DIR both resolve to ${dir} — the style build must not write into the rules directory`);
+  }
+  return dir;
 }
 
 export function stylePath() {

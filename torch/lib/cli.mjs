@@ -90,7 +90,9 @@ function cmdResume(flags, pos) {
   const json = flags.json === true;
   if (json && !pos[0]) stashDie(`${PROG} resume --json <slug>`, true);
   if (!pos[0]) return listStash(false);
-  const popped = popStash(CWD, pos[0], stashDirFlag(flags), { exact: json });
+  let popped;
+  try { popped = popStash(CWD, pos[0], stashDirFlag(flags), { exact: json }); }
+  catch (err) { stashDie(err.message, json); }
   if (!popped) stashDie(`no stashed torch matching "${pos[0]}"`, json);
   if (json) { console.log(JSON.stringify({ ok: true, name: popped.name, title: popped.title, body: popped.body })); return; }
   console.log(`─── ${popped.name} ───\n${popped.body}`);
@@ -201,7 +203,9 @@ function cmdStash(flags, pos) {
     const slug = pos[1];
     const title = (pos.slice(2).join(" ").trim()) || (typeof flags.title === "string" ? flags.title : "");
     if (!slug || !title) stashDie(`${PROG} stash rename <slug> <new title>`, flags.json === true);
-    const r = renameStash(CWD, slug, title, stashDirFlag(flags), { exact: flags.json === true });
+    let r;
+    try { r = renameStash(CWD, slug, title, stashDirFlag(flags), { exact: flags.json === true }); }
+    catch (err) { stashDie(err.message, flags.json === true); }
     if (!r) stashDie(`no stashed torch matching "${slug}"`, flags.json === true);
     console.log(flags.json === true ? JSON.stringify({ ok: true, name: r.name, title: r.title }) : `renamed ${r.name} → ${r.title}`);
     return;

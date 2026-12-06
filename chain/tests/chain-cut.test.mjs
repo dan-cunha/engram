@@ -45,6 +45,9 @@ test("below the warning line a torch with Moved none is refused unless Next is B
   assert.equal(f.call("Write", { file_path: f.torch, content: "## Next   x\n## Moved\n\nnone\n" }).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(torch("none", "BLOCKED: which env?"), null);
   assert.equal(torch("none", "CLOSED: false match, goal void"), null);
+  assert.equal(torch("none", "- **BLOCKED:** which env?"), null);
+  assert.equal(torch("none", "**CLOSED: goal void**"), null);
+  assert.equal(torch("none", "we are BLOCKED: on CI").hookSpecificOutput.permissionDecision, "deny");
   assert.equal(torch("Done-when tasks 1-3 committed (abc123)"), null);
   assert.equal(torch("nonetheless task 2 landed"), null);
   assert.equal(f.call("Write", { file_path: join(f.dir, "notes", "a.md"), content: "## Moved  none\n" }), null);
@@ -229,6 +232,15 @@ test("the tail read finds the last usage in a transcript over 1 MiB and drops th
   assert.equal(lastContextTokensOfFile(transcript, 1 << 20), null);
   writeFileSync(transcript, Array(1100).fill(filler).join("\n").slice(500) + "\n" + assistant(77_000) + "\n");
   assert.equal(lastContextTokensOfFile(transcript, 1 << 20), 77_000);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a usage record farther back than the tail window is found by widening", () => {
+  const dir = mkdtempSync(join(tmpdir(), "engram-chain-cut-widen-"));
+  const transcript = join(dir, "t.jsonl");
+  const screenshot = JSON.stringify({ type: "user", text: "x".repeat((1 << 20) + (1 << 18)) });
+  writeFileSync(transcript, assistant(66_000) + "\n" + screenshot + "\n");
+  assert.equal(lastContextTokensOfFile(transcript), 66_000);
   rmSync(dir, { recursive: true, force: true });
 });
 

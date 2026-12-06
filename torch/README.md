@@ -2,7 +2,7 @@
 
 A torch is a short handoff note a cold Claude Code session reads to resume work: the next action, where things stand, and the traps already hit.
 
-Torch is being lifted out of engram into this plugin (engram re-plan, step 2). The chain and the autotorch hooks live in `chain/`.
+The chain and the autotorch hooks live in `chain/`.
 
 The torch format is specified in [SPEC.md](SPEC.md).
 

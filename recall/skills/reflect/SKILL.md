@@ -1,13 +1,7 @@
 ---
 name: reflect
-description: >-
-  Cold self-audit of the session just worked — what the session is least
-  confident about, what was reported as working but never verified, the biggest
-  thing the user is missing, and whether the work wanted a plugin/skill/script.
-  MANUAL ONLY — invoke solely when the user runs /reflect or /recall:reflect.
-  NEVER auto-invoke: do not load from "wrap up", "we're done", "before I clear",
-  "hand off", "prepare a torch", or "save this" — those belong to
-  torch:prepare when the torch plugin is installed. Not for retrieving past conversations; that is recall.
+description: Cold self-audit of the session just worked.
+disable-model-invocation: true
 ---
 
 # recall:reflect — audit this session
@@ -37,19 +31,24 @@ Two mechanisms fix that, and both are load-bearing:
 ## Phase 1 — extract the ledger
 
 ```bash
-recall-search --ledger --include-subagents > "${TMPDIR:-/tmp}/reflect-$$.md"
+LEDGER=$(mktemp "${TMPDIR:-/tmp}/reflect-XXXXXX") && echo "$LEDGER" \
+  && recall-search --ledger --include-subagents > "$LEDGER"
 ```
 
 `recall-search` lives at `${CLAUDE_PLUGIN_ROOT}/bin/recall-search`. With no
 session id it resolves the current session from `$CLAUDE_CODE_SESSION_ID`, else
 the newest transcript by mtime.
 
-Read only the **first 15 lines** yourself, to confirm it picked the right
-session and to see the budget line. Do not read the body — the whole point is
-that the ledger goes to a reader who is not you.
+The command prints the ledger path. Use that literal path in every later call;
+`$LEDGER` is gone once this Bash call ends.
 
-If the budget line says `degraded: over_budget`, re-run with a larger
-`--max-chars`; the audit is weaker when claims are clipped.
+Read only the **first 15 lines** yourself, to confirm it picked the right
+session, and the **last line** (`tail -n 1`), which is the budget line. Do not
+read the body — the whole point is that the ledger goes to a reader who is not
+you.
+
+If the budget line says `degraded: over_budget`, re-run into the same path with
+a larger `--max-chars`; the audit is weaker when claims are clipped.
 
 ## Phase 2 — the cold audit
 
@@ -57,19 +56,13 @@ Spawn **one** `recall:reflect-auditor` subagent (`subagent_type: recall:reflect-
 
 - the ledger path, and the rubrics path
   `${CLAUDE_PLUGIN_ROOT}/skills/reflect/references/rubrics.md`
-- this framing, verbatim in spirit: *You are auditing a transcript of work you
-  did not do. You have no memory of this session and no stake in its
-  conclusions. Read the ledger at `<path>`, then follow the rubrics at
-  `<path>`. Answer Q1 → Q3 → Q2 in that order.*
 - nothing about what you think it will find
+
+Its framing is its own agent definition (`agents/reflect-auditor.md`); the
+paths are the whole brief.
 
 One agent rather than three: the questions inform each other, and splitting them
 loses that. It also keeps the ledger out of this conversation's context.
-
-**Exclude reflect's own work from the audit.** The ledger was extracted this
-turn, so the invoking turn and this subagent are not in it — but if the user
-re-runs `/reflect`, the previous run's turns will be. Tell the auditor to ignore
-turns whose only content is a reflect run.
 
 ## Phase 3 — report
 
@@ -121,10 +114,3 @@ the user.
 - Subagent claims are second-hand. `--include-subagents` puts them in the ledger
   precisely so they can be marked `PROXY` rather than inherited as fact.
 - Delete the temp ledger when done.
-
-## When NOT to use this skill
-
-- Retrieving or resuming a past conversation → `recall`.
-- Producing a handoff for the next session → `torch:prepare` (if the torch plugin is installed).
-- Saving a durable fact or preference → `engram:capture` (if the engram plugin is installed).
-- Reviewing a pull request → `code-review`.

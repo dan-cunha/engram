@@ -8,11 +8,11 @@ description: Use when the user marks a fact "always", "every time", or "stop for
 Memory is plain record files, one per fact, listed in each store's `INDEX.md`. The `# engram` block in session context shows both indexes (`## global`, `## project`).
 
 1. Dupe check first: compare the fact against the index lines in the `# engram` block.
-2. Propose to the user, once: a new record, or, if an existing record covers the same fact, a replacement of it (same name, `--replace`). Give name (kebab-case slug), scope (`global` or `project`), type, one-line summary, short body. Wait for an explicit yes. Never write without it.
+2. Propose to the user, once: a new record, or, if an existing record covers the same fact, a replacement of it (same name, `--replace`). Give name (kebab-case slug), scope (`global` or `project`), one-line summary (200 characters at most; the script refuses longer), short body. Wait for an explicit yes. Never write without it.
 3. On yes, save with the script, body on stdin, first line is the summary:
 
 ```
-node "${CLAUDE_SKILL_DIR}/save.mjs" --scope <global|project> --name <slug> --type <type> [--replace] <<'EOF'
+node "${CLAUDE_SKILL_DIR}/save.mjs" --scope <global|project> --name <slug> [--replace] <<'EOF'
 <one-line summary>
 <short body>
 EOF

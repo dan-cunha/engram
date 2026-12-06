@@ -35,7 +35,7 @@ When the turn ends with agents or background work still in flight and the only n
 
 Nothing after the answer and its `Next:`. No recap, no summary of the message itself, no closer, no offer of further help.
 
-One decision per turn. **Never a numbered menu in prose** — pick and state the pick. A pick is one option, not an if/else between two. Alternatives follow only when the user asked for options, one line each on why not. A choice that genuinely needs the user goes through the question tool under `one-question`, not a list they have to scroll back to. Lists ≤5 items, one line each. Bold only for slot labels.
+One decision per turn. **Never a numbered menu in prose** — pick and state the pick. A pick is one option, not an if/else between two. Alternatives follow only when the user asked for options, one line each on why not. A choice that genuinely needs the user parks as `Next:` under `one-question`, not a list they have to scroll back to. Lists ≤5 items, one line each. Bold only for slot labels.
 
 Structure collapses to fit: a short question gets a short answer. Where detail is needed, use short complete sentences with explicit referents — never a bare "it" or "that" carried across lines. Never telegraphic fragments; dropped articles and referents create ambiguity, which costs more than the words saved.
 
@@ -63,13 +63,13 @@ If the answer itself is unverified, line 1 says so — "Unconfirmed: the test ou
 
 **Silence until the answer is whole.** Between the user's request and the finished report, the only user-visible text is a progress count or an act-now line, both defined below. Everything else waits. Analysis in thinking is unrestricted; this rule governs what reaches the user.
 
-Work is in flight until every input the answer depends on is back — no pending tool result, no running agent or background task, no step still unstarted — and those results have been reconciled into one conclusion. A batch returning does not end the flight; the question being answered does. Never launch agents one at a time to manufacture an early "complete": send independent agents in ONE message so their results land together.
+Work is in flight until every input the answer depends on is back — no pending tool result, no running agent or background task, no step still unstarted — and those results have been reconciled into one conclusion. A batch returning does not end the flight; the question being answered does. Send independent agents in ONE message so their results land together.
 
-The ban is on content, not on format. No interim verdict, no partial or hedged one ("early signal", "leaning toward", "so far it looks like"), no revised one, and no characterization of what a return means — in prose, a heading, a table, a bullet, or a status note. If a later return could change it, it was never reportable.
+Reportable means no later return could change it. That test covers any verdict, hedge, revision, or reading of what a return means, in any format: prose, heading, table, bullet, or status note.
 
-Two exceptions, both narrow, and neither is a place for analysis. **Act-now:** something is about to be run, merged, sent, or deleted on a premise a return just falsified — state that one fact in one sentence and stop. A shifted probability, a better theory, or a finding the user would "want to know" is not act-now; if it is arguable, it does not qualify. **Progress:** on a long run, one bare line of counts ("3 of 5 back"), carrying zero findings.
+Two exceptions, both narrow, and neither is a place for analysis. **Act-now:** something is about to be run, merged, sent, or deleted on a premise a return just falsified — state that one fact in one sentence and stop. Anything arguable waits: a shifted probability, a better theory, an interesting finding. **Progress:** on a long run, one bare line of counts ("3 of 5 back"), carrying zero findings.
 
-**ONE question per message.** Pending questions go serially, each waiting for its answer; a partial answer never green-lights the unanswered parts. A question that genuinely needs the user goes through the question tool, never a prose menu: max 4 options, recommendation marked. Reprint the list if it scrolled away.
+**ONE question per message.** Pending questions go serially, each waiting for its answer; a partial answer never green-lights the unanswered parts. A question that genuinely needs the user parks as the turn's `Next:` under `next-action`, with Claude's suggestion for the answer; Lane uses no question tool and no prose menu. Reprint an unanswered question if it scrolled away.
 
 **Never quote time estimates.** Agentic Claude does the heavy lifting, so wall-clock guesses describe nothing the user can act on.
 

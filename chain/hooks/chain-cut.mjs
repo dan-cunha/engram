@@ -8,6 +8,7 @@ import { lastContextTokensOfFile } from "../lib/context-tokens.mjs";
 import { execCwd } from "../lib/run-cwd.mjs";
 import { movedIsNone } from "../lib/torch-moved.mjs";
 import { nextStart } from "../lib/next-parser.mjs";
+import { isBlockedNext, isClosedNext } from "../lib/chain-torch.mjs";
 import { forbiddenPush } from "../lib/push-guard.mjs";
 import { torchPath, readRunJson, isCutTold, markCutTold } from "../lib/run-layout.mjs";
 
@@ -61,7 +62,7 @@ function isUnmovedTorch({ tool_name, tool_input }, torch) {
   if (tool_name !== "Write" || typeof tool_input?.file_path !== "string" || resolve(tool_input.file_path) !== torch) return false;
   const body = String(tool_input.content ?? "");
   const next = nextStart(body);
-  return movedIsNone(body) && !next.startsWith("BLOCKED:") && !next.startsWith("CLOSED:");
+  return movedIsNone(body) && !isBlockedNext(next) && !isClosedNext(next);
 }
 
 export function decide({ runDir, generation, cut, input }) {

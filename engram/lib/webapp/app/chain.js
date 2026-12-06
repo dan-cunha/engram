@@ -161,10 +161,23 @@ var Chain = (function () {
     return ends.length ? Math.max.apply(null, ends) : null;
   }
 
+  var BLOCKED_MARKER = /^(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?(\*\*|__|\*|_)?BLOCKED(\1)?:(\1)?\s*/;
+
+  function blockedQuestionText(next) {
+    var text = next || "", m = BLOCKED_MARKER.exec(text);
+    if (!m) return text;
+    var rest = text.slice(m[0].length);
+    if (m[1] && !m[2] && !m[3]) {
+      var wrapped = rest.replace(/\s+$/, "");
+      if (wrapped.slice(-m[1].length) === m[1]) rest = wrapped.slice(0, -m[1].length).replace(/\s+$/, "");
+    }
+    return rest;
+  }
+
   function newestQuestion(d) {
     var withTorch = d.generations.filter(function (g) { return g.torch; });
     var last = withTorch[withTorch.length - 1];
-    return last && last.torch.next ? last.torch.next.replace(/^BLOCKED:\s*/, "") : "";
+    return last && last.torch.next ? blockedQuestionText(last.torch.next) : "";
   }
 
   function parkedLine(p, tag) {
@@ -603,7 +616,7 @@ var Chain = (function () {
   function torchBookHtml(g) {
     var t = g.torch, question = t.blocked && !t.answered;
     return '<details class="fi fd-book' + (question ? " is-q" : "") + '" data-k="bookend"><summary>'
-      + (question ? "<b>Blocked</b>" + esc((t.next || "").replace(/^BLOCKED:\s*/, "")) : "Wrote gen-" + g.n + " torch" + (t.blocked ? " (blocked, answered)" : "")) + "</summary>"
+      + (question ? "<b>Blocked</b>" + esc(blockedQuestionText(t.next)) : "Wrote gen-" + g.n + " torch" + (t.blocked ? " (blocked, answered)" : "")) + "</summary>"
       + '<div class="md">' + md(t.body) + "</div></details>";
   }
 

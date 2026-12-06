@@ -1,11 +1,6 @@
 ---
 name: artifact-gotchas
-description: >
-  Traps when publishing or recovering claude.ai Artifacts — a page that renders
-  blank, a republish that orphans the old URL's stored data, a changed favicon,
-  recovering source that didn't survive the session. Load before republishing or
-  updating an artifact from an earlier conversation, and when a freshly published
-  page renders empty.
+description: Load before republishing a claude.ai Artifact from an earlier conversation or recovering its source, and when a published page renders blank.
 ---
 
 # Artifact traps
@@ -13,8 +8,6 @@ description: >
 ## A blank page is usually one of two things
 
 **`class="wrap"` renders blank.** Any `<div class="wrap">` in a published page blanks the whole artifact in the claude.ai viewer — almost certainly a class-name collision with the viewer's own styles. Rename it; `pagecol` works.
-
-Bisected 2026-07-29 on an admin-design artifact: CSS, embedded data-URI fonts, HTML5 sectioning tags and unicode glyphs were all innocent. Every failing version had that one class, and renaming it fixed it immediately.
 
 **Or it's just slow.** A large artifact (~200KB with embedded fonts) can take 15+ seconds to first paint. The symptom is identical — a uniform dark empty frame. Rule out the wait before bisecting anything.
 

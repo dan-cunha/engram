@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { env, tc, savedDir, retiredDir as retiredDirOf, BIN } from "./cli-helpers.mjs";
 import { splitStashes, parseStash } from "../lib/stash.mjs";
 
@@ -275,5 +275,29 @@ test("a torch titled like a literal (true, false, null, 123) stashes and resumes
     assert.match(tc(e, ["resume", name]), /## Next do it/);
   }
   assert.match(tc(e, ["resume"]), /no stashed torches/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+test("resume and rename: exact slug wins, a unique substring resolves, an ambiguous substring changes nothing and lists the matches", () => {
+  const e = env();
+  for (const name of ["ship", "ship-docs", "ship-api", "audit"]) tc(e, ["stash", "--yes", "--name", name, "--title", name, `body of ${name}`]);
+  const run = (args) => spawnSync(BIN, args, { cwd: e.proj, encoding: "utf8", env: { ...process.env, HOME: e.base, CLAUDE_CONFIG_DIR: e.cfg } });
+  const refusal = (r) => {
+    const [, listed] = /^"sh" matches 3 stashed torches: (.+) — name one exactly\n$/.exec(r.stderr) ?? [];
+    return listed?.split(", ").sort();
+  };
+  const resume = run(["resume", "sh"]);
+  assert.equal(resume.status, 1);
+  assert.deepEqual(refusal(resume), ["ship", "ship-api", "ship-docs"], "one clean message line, no stack trace");
+  const rename = run(["stash", "rename", "sh", "new title"]);
+  assert.equal(rename.status, 1);
+  assert.deepEqual(refusal(rename), ["ship", "ship-api", "ship-docs"]);
+  assert.match(tc(e, ["stash", "ls"]), /ship-api {2}\([^)]*\) {2}— ship-api\n/, "nothing retitled");
+  assert.ok(existsSync(join(savedDir(e), "ship-api.md")) && existsSync(join(savedDir(e), "ship-docs.md")), "nothing popped");
+  assert.match(tc(e, ["resume", "ship"]), /body of ship\n/, "exact slug wins over longer matches");
+  assert.ok(existsSync(join(savedDir(e), "ship-docs.md")), "other ship-* stashes untouched");
+  assert.match(tc(e, ["resume", "aud"]), /body of audit/, "unique substring resolves");
+  tc(e, ["stash", "rename", "docs", "docs retitled"]);
+  assert.match(tc(e, ["stash", "ls"]), /ship-docs.*docs retitled/, "unique substring renames");
   rmSync(e.base, { recursive: true, force: true });
 });
