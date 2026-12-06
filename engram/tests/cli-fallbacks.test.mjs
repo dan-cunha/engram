@@ -36,7 +36,7 @@ test("a missing cwd reads the config of its nearest existing ancestor", () => {
   assert.equal(existingDir(missing), w.proj);
   writeConfig(w.proj, { chain: { cut: null }, prepare: { cut_threshold_tokens: 91000 }, autofire: { user_name: "Dana (QA)" } });
   assert.equal(cutThreshold(missing), 91000);
-  assert.deepEqual(legacySenderNames(missing), ["Dan (engram dashboard)", "Dana (QA) (engram dashboard)"]);
+  assert.deepEqual(legacySenderNames(missing), ["the user (engram dashboard)", "Dana (QA) (engram dashboard)"]);
   done(w);
 });
 
@@ -47,7 +47,7 @@ test("a plain peer message never resolves the legacy sender names, and one in th
   const names = () => { resolved++; return legacySenderNames(w.proj); };
   assert.equal(unwrap(msg("other-repo-66"), names), null);
   assert.equal(resolved, 0);
-  assert.equal(unwrap(msg("Dan (engram dashboard)"), names), "hi");
+  assert.equal(unwrap(msg("the user (engram dashboard)"), names), "hi");
   assert.equal(resolved, 1);
   done(w);
 });
