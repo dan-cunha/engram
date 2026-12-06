@@ -131,6 +131,9 @@ test("an invalid TORCH_PAUSE_TOKENS falls back to the default cut", () => {
   const p = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 125000 })]);
   const env = hookEnv({ TORCH_PAUSE_TOKENS: "120k", TORCH_STATE_DIR: STATE });
   assert.equal(execFileSync("node", [HOOK], { input: JSON.stringify({ transcript_path: p }), encoding: "utf8", env }), "");
+  const q = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 151000 })]);
+  const out = JSON.parse(execFileSync("node", [HOOK], { input: JSON.stringify({ transcript_path: q }), encoding: "utf8", env }));
+  assert.match(out.hookSpecificOutput.additionalContext, /pause cut 150k/);
 });
 
 test("runs main when invoked through a symlink to the hook", () => {
