@@ -54,7 +54,7 @@ test("with CHAIN_PROG set, the chain CLI takes the whole argv as an engram chain
   const embedded = (...args) => spawnSync(CHAIN, args, { encoding: "utf8", env: { ...process.env, CHAIN_PROG: "engram chain" } });
   const bare = embedded();
   assert.equal(bare.status, 1);
-  assert.equal(bare.stderr.trim(), "engram chain new|start|status|stop|answer|close — see engram chain --help");
+  assert.equal(bare.stderr.trim(), "engram chain new|start|status|stop|answer|close|migrate — see engram chain --help");
   const unknown = embedded("frobnicate");
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /^engram chain new\|start/);

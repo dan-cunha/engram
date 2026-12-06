@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { join, basename, dirname, resolve } from "node:path";
 import { configDir, globalStoreDir, sharedProjectRoot, readJsonObject, mergeKeys } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
-import { claimedProjectDir } from "./project-key.mjs";
+import { projectKey } from "./project-key.mjs";
 
 const DEFAULT_CUT_THRESHOLD_TOKENS = 110000;
 
@@ -42,9 +42,11 @@ export function preparedCut(cwd) {
   return mergeKeys({ cut_threshold_tokens: DEFAULT_CUT_THRESHOLD_TOKENS }, global, project).cut_threshold_tokens;
 }
 
-const savedRoot = () => join(configDir(), "torch", "saved");
+export const savedRoot = () => join(configDir(), "torch", "saved");
 
-const savedDir = (cwd) => claimedProjectDir(savedRoot(), torchProjectRoot(cwd));
+export const retiredRoot = () => join(configDir(), "torch", "retired");
+
+const savedDir = (cwd) => join(savedRoot(), projectKey(torchProjectRoot(cwd)));
 
 const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };
 
@@ -53,7 +55,7 @@ function sameProject(recorded, root) {
   return a !== null && b !== null ? a === b : recorded === root;
 }
 
-function parseSaved(abs) {
+export function parseSaved(abs) {
   const { fm, body } = parseFrontmatter(readFileSync(abs, "utf8"));
   const name = fm.name || basename(abs).replace(/\.md$/, "");
   return { abs, name, title: fm.title || name, project: fm.project || null, run: fm.run || null, kind: fm.kind || null, body };
@@ -79,7 +81,7 @@ const ownerOf = (abs) => {
   try { return parseSaved(abs).project; } catch { return null; }
 };
 
-// Two projects can share a folder name, so only files that name this project, name none, or name a path that is gone are this project's.
+// Only files that name this project, name none, or name a path that is gone are this project's.
 export function listSavedTorches(cwd) {
   const root = torchProjectRoot(cwd);
   return savedFilesIn(savedDir(cwd)).map(parseSaved).filter((s) => !s.project || realOrNull(s.project) === null || sameProject(s.project, root));

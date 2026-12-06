@@ -5,6 +5,7 @@ export const CHAIN_SUBCOMMANDS = {
   stop: {},
   answer: {},
   close: { reason: "value" },
+  migrate: {},
 };
 
 export const CHAIN_FLAGS = Object.fromEntries(Object.entries(CHAIN_SUBCOMMANDS).map(([sub, flags]) => [sub, Object.keys(flags)]));

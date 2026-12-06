@@ -3,6 +3,7 @@ import { driverLogPath } from "./run-layout.mjs";
 import { ChainError, resolveRun, readRun, chainConfig } from "./chain-core.mjs";
 import { assertNoLiveDriver, preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun, setRunLimits } from "./chain-supervisor.mjs";
 import { CHAIN_FLAGS } from "./chain-flags.mjs";
+import { migrateProjectKeys } from "./migrate-keys.mjs";
 import { runSettings, runLimits, runSummary, liveSnapshot, generationSummaries, listRuns, withRunScope } from "./chain-runs.mjs";
 
 const KNOWN_COMMAND_REFERENCE = new RegExp(`engram chain (?=(?:${Object.keys(CHAIN_FLAGS).join("|")})\\b)`, "g");
@@ -126,9 +127,14 @@ async function cmdAnswer(pos, cwd, prog) {
   return cmdStart({}, [runDir], cwd, prog);
 }
 
+function cmdMigrate() {
+  for (const line of migrateProjectKeys()) console.log(line);
+  return 0;
+}
+
 export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = "engram chain") {
   try {
-    if (!Object.hasOwn(CHAIN_FLAGS, sub)) throw new ChainError(`${prog} new|start|status|stop|answer|close — see ${prog} --help`);
+    if (!Object.hasOwn(CHAIN_FLAGS, sub)) throw new ChainError(`${prog} new|start|status|stop|answer|close|migrate — see ${prog} --help`);
     const bad = Object.keys(flags).filter((k) => k !== "help" && !CHAIN_FLAGS[sub].includes(k));
     if (bad.length) throw new ChainError(`${prog} ${sub}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}`);
     if (sub === "new") {
@@ -140,6 +146,7 @@ export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = 
     if (sub === "status") return cmdStatus(flags, pos, cwd);
     if (sub === "stop") return cmdStop(pos, cwd);
     if (sub === "close") return cmdClose(flags, pos, cwd);
+    if (sub === "migrate") return cmdMigrate();
     return await cmdAnswer(pos, cwd, prog);
   } catch (e) {
     if (!(e instanceof ChainError)) throw e;

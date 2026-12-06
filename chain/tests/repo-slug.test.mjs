@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { repoSlug, repoRunsDir, chainRoot, createRunDir, autotorchRoot } from "../lib/run-layout.mjs";
@@ -30,19 +30,15 @@ test("two repos with the same folder name get different run directories", () => 
   assert.notEqual(createRunDir(a).split("/").at(-2), createRunDir(b).split("/").at(-2));
 }));
 
-test("legacy chain and auto-torch folders named by basename are claimed by the first repo and not seen by the second", () => withSandbox((base) => {
+test("repoSlug is a pure lookup: a legacy folder named by basename stays in place and is not read", () => withSandbox((base) => {
   const a = repo(base, "a");
-  const b = repo(base, "b");
   for (const root of [chainRoot(), autotorchRoot()]) {
     mkdirSync(join(root, "app", "20260101-000000"), { recursive: true });
     writeFileSync(join(root, "app", "20260101-000000", "run.json"), "{}");
   }
-  const first = repoSlug(a);
-  assert.equal(readFileSync(join(repoRunsDir(first), "20260101-000000", "run.json"), "utf8"), "{}");
-  assert.equal(existsSync(join(autotorchRoot(), first, "20260101-000000")), true);
-  assert.equal(existsSync(join(chainRoot(), "app")), false);
-  assert.equal(existsSync(join(autotorchRoot(), "app")), false);
-  const second = repoSlug(b);
-  assert.equal(existsSync(repoRunsDir(second)), false);
-  assert.equal(existsSync(join(autotorchRoot(), second)), false);
+  const slug = repoSlug(a);
+  assert.equal(existsSync(join(chainRoot(), "app", "20260101-000000", "run.json")), true);
+  assert.equal(existsSync(join(autotorchRoot(), "app", "20260101-000000", "run.json")), true);
+  assert.equal(existsSync(repoRunsDir(slug)), false);
+  assert.equal(existsSync(join(autotorchRoot(), slug)), false);
 }));

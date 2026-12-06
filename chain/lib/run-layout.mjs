@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rea
 import { join, basename, dirname, isAbsolute, relative, sep } from "node:path";
 import { configDir, findProjectRoot } from "./paths.mjs";
 import { runKey, generationFile, generationIndex } from "./run-keys.mjs";
-import { projectKey, claimedProjectDir } from "./project-key.mjs";
+import { projectKey } from "./project-key.mjs";
 
 export { runKey };
 
@@ -21,12 +21,7 @@ export function chainRoot() { return join(configDir(), "chain"); }
 
 export const autotorchRoot = () => join(configDir(), "autotorch");
 
-export function repoSlug(cwd) {
-  const projectDir = findProjectRoot(cwd);
-  claimedProjectDir(chainRoot(), projectDir);
-  claimedProjectDir(autotorchRoot(), projectDir);
-  return projectKey(projectDir);
-}
+export const repoSlug = (cwd) => projectKey(findProjectRoot(cwd));
 
 export const repoRunsDir = (slug) => join(chainRoot(), slug);
 

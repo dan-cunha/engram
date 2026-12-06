@@ -40,8 +40,8 @@ function sameProject(recorded, root) {
   return a !== null && b !== null ? a === b : recorded === root;
 }
 
-// Two projects can share a folder name, so the default folder keeps only files that name this
-// project, name no project, or name a path that is gone (a moved repo keeps its torches).
+// The default folder keeps only files that name this project, name no project, or name a path
+// that is gone (a moved repo keeps its torches).
 export function listStashes(cwd = process.cwd(), dir = stashDir(cwd)) {
   if (!existsSync(dir)) return [];
   const stashes = readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => parseStash(join(dir, f)));

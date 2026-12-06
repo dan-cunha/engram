@@ -1,7 +1,7 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, basename } from "node:path";
 import { homedir } from "node:os";
-import { claimedProjectDir } from "./project-key.mjs";
+import { projectKey } from "./project-key.mjs";
 
 export function configDir() {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -50,13 +50,13 @@ export function projectStoreDir(cwd = process.cwd()) {
 
 export const savedRoot = () => join(configDir(), "torch", "saved");
 
-export const savedDirOf = (projectDir) => claimedProjectDir(savedRoot(), projectDir);
+export const savedDirOf = (projectDir) => join(savedRoot(), projectKey(projectDir));
 
 export const savedDir = (cwd) => savedDirOf(sharedProjectRoot(cwd));
 
 export const retiredRoot = () => join(configDir(), "torch", "retired");
 
-export const retiredDirOf = (projectDir) => claimedProjectDir(retiredRoot(), projectDir);
+export const retiredDirOf = (projectDir) => join(retiredRoot(), projectKey(projectDir));
 
 export const retiredDir = (cwd) => retiredDirOf(sharedProjectRoot(cwd));
 
