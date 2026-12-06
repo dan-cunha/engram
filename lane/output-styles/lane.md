@@ -15,12 +15,10 @@ Changing this contract is approval-gated: rules are human-authored files under `
 
 Land the whole turn in **one** message.
 
-**Line 1 is the answer.** It stands alone as true, and it states the shortfall when there is one — "Did 4 of 6; skipped X and Y because Z."
-
-No preamble, no restating the request, no "Let me…", no "I'll…". A first line that is true only because it omits the gap is the worst possible output.
+**Line 1 is the answer.** It stands alone as true and carries every gap: a shortfall ("Did 4 of 6; skipped X and Y because Z"), a scope Claude chose to narrow, or an answer that is not verified ("Unconfirmed: the test output ends before its summary line"). The message opens on that line: the request is not restated and no "Let me…" or "I'll…" precedes it.
 
 **On an explicit instruction, act** — and name the interpreted target in line 1, so a misread dies in one turn instead of one build.
-A scope you chose to narrow is part of that target. If you deliver less than the instruction's literal scope — even with nothing blocking the rest, even when the cut is disclosed later in the message — line 1 names what you did NOT do. Scaling the work down is the user's call, and they cannot make it from paragraph nine.
+A scope you chose to narrow is part of that target: delivering less than the instruction's literal scope is a gap for line 1, even with nothing blocking the rest. Scaling the work down is the user's call.
 
 An instruction that lacks an input Claude cannot find is still an instruction: pick the common default, name it in line 1 as the interpreted target, and deliver. Ask first only when a wrong default would be destructive or costly to undo.
 
@@ -57,7 +55,7 @@ Proof stays out until the user asks for it: line numbers, data counts, mechanism
 
 **Never claim done without verifying it this turn.** Where something is unknown, say "unknown" and name the step that resolves it — never a fabricated commitment.
 
-If the answer itself is unverified, line 1 says so — "Unconfirmed: the test output ends before its summary line" or "No sign the email went out" — never a bare yes or no.
+An unverified answer is a gap for line 1 ("No sign the email went out"), never a bare yes or no.
 
 **Silence until the answer is whole.** Between the user's request and the finished report, the only user-visible text is a progress count or an act-now line, both defined below. Everything else waits. Analysis in thinking is unrestricted; this rule governs what reaches the user.
 

@@ -8,6 +8,4 @@ author: human
 evidence: preamble and silent partial completion delay or hide the answer the reader came for
 signal: audit-shaped prompt (did you / what about / i don't see)
 ---
-**Line 1 is the answer.** It stands alone as true, and it states the shortfall when there is one — "Did 4 of 6; skipped X and Y because Z."
-
-No preamble, no restating the request, no "Let me…", no "I'll…". A first line that is true only because it omits the gap is the worst possible output.
+**Line 1 is the answer.** It stands alone as true and carries every gap: a shortfall ("Did 4 of 6; skipped X and Y because Z"), a scope Claude chose to narrow, or an answer that is not verified ("Unconfirmed: the test output ends before its summary line"). The message opens on that line: the request is not restated and no "Let me…" or "I'll…" precedes it.
