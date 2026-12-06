@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { runChain, clearRun, inspectGeneration } from "../lib/chain-supervisor.mjs";
 import { cutThreshold } from "../lib/chain-core.mjs";
 import { listSavedTorches, saveTorch, preparedCut, torchFit } from "../lib/torch-files.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { world, done, startRun, result, heredoc, call, harness } from "./chain-helpers.mjs";
 
 const CHAIN_LIB = resolve(dirname(fileURLToPath(import.meta.url)), "..", "lib");
@@ -60,15 +61,15 @@ test("chain lists, and clearing a run drops, torches the torch CLI saved", { ski
   done(w);
 });
 
-test("a saved torch whose name belongs to another project gets the sha1 suffix the torch CLI would add", { skip }, () => {
+test("same-named projects save to separate folders, and chain writes where the torch CLI writes", { skip }, () => {
   const w = world();
   const other = join(w.base, "other", basename(w.proj));
   mkdirSync(join(other, ".git"), { recursive: true });
   const first = saveTorch(other, { name: "same", title: "same", body: "# other\n" });
   const second = saveTorch(w.proj, { name: "same", title: "same", body: "# mine\n" });
   const viaTorch = torch(w, ["stash", "--yes", "--name=same", "--title=same", "--json"], "# mine\n");
-  assert.equal(dirname(first), dirname(second));
-  assert.notEqual(first, second);
+  assert.notEqual(dirname(first), dirname(second));
+  assert.equal(basename(first), basename(second));
   assert.equal(JSON.parse(viaTorch.stdout).path, second);
   done(w);
 });
@@ -137,7 +138,7 @@ test("a .torch-only project (no git, no .engram) is rooted where the torch CLI r
   const mine = saveTorch(sub, { name: "mine", title: "mine", body: "# mine\n" });
   const theirs = JSON.parse(spawnSync(process.execPath, [TORCH_CLI, "stash", "--yes", "--name=theirs", "--title=theirs", "--json"], { cwd: realpathSync(sub), env: { ...process.env, TORCH_PROG: "torch", TORCH_CWD: sub }, input: "# theirs\n", encoding: "utf8" }).stdout).path;
   assert.equal(dirname(mine), dirname(theirs));
-  assert.equal(basename(dirname(mine)), "torchonly");
+  assert.equal(basename(dirname(mine)), projectKey(root));
   assert.match(readFileSync(mine, "utf8"), new RegExp(`\\nproject: ${root}\\n`));
   assert.deepEqual(listSavedTorches(sub).map((s) => s.name), ["mine", "theirs"]);
   assert.equal(preparedCut(sub), 65000);

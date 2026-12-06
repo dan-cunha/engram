@@ -15,9 +15,10 @@ import { generationName } from "../../chain/lib/chain-core.mjs";
 import { writeStash } from "../../torch/lib/stash.mjs";
 import { fillStarter, chainStarters } from "../lib/work.mjs";
 import { dashboardState } from "../lib/state.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "engram");
-const savedDirOf = (e, folder = "proj") => join(e.cfg, "torch", "saved", folder);
+const savedDirOf = (e, folder = e.slug) => join(e.cfg, "torch", "saved", folder);
 
 function fixture() {
   const base = mkdtempSync(join(tmpdir(), "engram-srv-"));
@@ -26,14 +27,15 @@ function fixture() {
   mkdirSync(join(cfg, "engram"), { recursive: true });
   mkdirSync(join(proj, ".git"), { recursive: true });
   mkdirSync(join(proj, ".engram"), { recursive: true });
-  mkdirSync(join(cfg, "torch", "saved", "proj"), { recursive: true });
+  const slug = projectKey(proj);
+  mkdirSync(join(cfg, "torch", "saved", slug), { recursive: true });
   writeFileSync(join(cfg, "engram", "sam.md"),
     "---\nname: sam\ntype: identity\nscope: global\nlast_verified: 2026-08-01\nttl: live\ntokens: 6\n---\nSam.\n");
   writeFileSync(join(proj, ".engram", "keep-one.md"),
     "---\nname: keep-one\ntype: ref\nscope: project\nlast_verified: 2026-08-01\nttl: 90d\ntokens: 12\n---\nkeep one summary\n\ndetail\n");
-  writeFileSync(join(cfg, "torch", "saved", "proj", "wip.md"),
+  writeFileSync(join(cfg, "torch", "saved", slug, "wip.md"),
     `---\ntitle: work in progress\nname: wip\nscope: project\nlast_verified: 2026-08-01\nttl: 30d\nproject: ${realpathSync(proj)}\n---\ntorch body\n`);
-  return { base, cfg, proj };
+  return { base, cfg, proj, slug };
 }
 
 const envFor = (e) => ({ ...process.env, CLAUDE_CONFIG_DIR: e.cfg, ENGRAM_DASHBOARD_ON: "", ENGRAM_DASHBOARD_TIMEOUT_MS: "20000" });
@@ -159,7 +161,7 @@ test("stash routes reach another repo's store through ?store= from the stash ind
   const other = join(e.base, "other");
   mkdirSync(join(other, ".git"), { recursive: true });
   execFileSync(BIN, ["stash", "--yes", "--name", "far", "--title", "far away", "far body"], { cwd: other, env: envFor(e), encoding: "utf8" });
-  const store = savedDirOf(e, "other");
+  const store = savedDirOf(e, projectKey(other));
   const s = await boot(e);
   const q = `?store=${encodeURIComponent(store)}`;
   assert.equal((await s.call("/api/stash/far")).status, 404, "not in this repo's store");
@@ -213,11 +215,12 @@ test("POST /api/stash/:name/pop answers {name, title, body} and the file is gone
 
 test("chain clear drops the stashes that name the run, in any store, and leaves the others", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const s = await bootChain(e);
   const dir = savedDirOf(e);
-  writeStash(e.proj, { dir, name: "chain-done-x", title: "chain done: x", body: "# done\n", run: `proj/${CHAIN_RUN}`, kind: "chain-done" });
+  writeStash(e.proj, { dir, name: "chain-done-x", title: "chain done: x", body: "# done\n", run: `${e.slug}/${CHAIN_RUN}`, kind: "chain-done" });
   writeStash(e.proj, { dir, name: "unrelated", title: "unrelated", body: "# other\n" });
-  writeStash(e.proj, { dir, name: "chain-done-x-followup", title: "chain done: x followup", body: "# followup\n", run: "proj/20261013-100000", kind: "chain-done" });
+  writeStash(e.proj, { dir, name: "chain-done-x-followup", title: "chain done: x followup", body: "# followup\n", run: `${e.slug}/20261013-100000`, kind: "chain-done" });
   assert.deepEqual((await s.call(`${runPath}/clear`, { method: "POST" })).json, { ok: true });
   assert.deepEqual(readdirSync(savedDirOf(e)).sort(), ["chain-done-x-followup.md", "unrelated.md", "wip.md"]);
   s.stop();
@@ -254,7 +257,7 @@ const CHAIN_RUN = "20261012-100000";
 
 function chainFixture() {
   const e = fixture();
-  const runDir = join(e.cfg, "chain", "proj", CHAIN_RUN);
+  const runDir = join(e.cfg, "chain", e.slug, CHAIN_RUN);
   mkdirSync(join(runDir, "tools"), { recursive: true });
   writeFileSync(join(runDir, "run.json"), JSON.stringify({
     goal: "Done when: it works", check: null, cwd: e.proj, started: "2026-10-12T10:00:00Z", budgets: { gen_wall_clock_hours: 3 },
@@ -293,10 +296,11 @@ async function bootChain(e) {
   return { call, stop };
 }
 
-const runPath = `/api/chain/run/proj/${CHAIN_RUN}`;
+const runPathOf = (e) => `/api/chain/run/${e.slug}/${CHAIN_RUN}`;
 
 test("chain GET routes: runs list, run detail, and the incremental event tail", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const s = await bootChain(e);
   const runs = await s.call("/api/chain/runs");
   assert.equal(runs.status, 200);
@@ -304,7 +308,7 @@ test("chain GET routes: runs list, run detail, and the incremental event tail", 
   assert.equal(runs.json.runs[0].goal, "Done when: it works");
   assert.equal(runs.json.runs[0].state, "dead");
   assert.equal(typeof runs.json.runs[0].model, "string");
-  assert.equal(runs.json.repo, "proj");
+  assert.equal(runs.json.repo, e.slug);
 
   const other = join(e.cfg, "chain", "elsewhere", "20261013-100000");
   mkdirSync(other, { recursive: true });
@@ -358,8 +362,8 @@ test("chain routes: a bad slug or run is 400 and an unknown run is 404", async (
   const e = chainFixture();
   const s = await bootChain(e);
   assert.equal((await s.call(`/api/chain/run/pr%20oj/${CHAIN_RUN}`)).status, 400);
-  assert.equal((await s.call(`/api/chain/run/proj/a%2Fb`)).status, 400);
-  assert.equal((await s.call(`/api/chain/run/proj/19990101-000000`)).status, 404);
+  assert.equal((await s.call(`/api/chain/run/${e.slug}/a%2Fb`)).status, 400);
+  assert.equal((await s.call(`/api/chain/run/${e.slug}/19990101-000000`)).status, 404);
   assert.equal((await s.call(`/api/chain/run/nowhere/${CHAIN_RUN}/gen/1/events`)).status, 404);
   s.stop();
 });
@@ -383,7 +387,7 @@ test("chain asset routes list what the run touched and serve only those paths", 
     result("t3", true),
   ].join("\n") + "\n");
   const s = await bootChain(e);
-  const runPath = `/api/chain/run/proj/${CHAIN_RUN}`;
+  const runPath = runPathOf(e);
   const index = await s.call(`${runPath}/assets`);
   assert.equal(index.status, 200);
   assert.deepEqual(index.json, { assets: [{
@@ -400,13 +404,14 @@ test("chain asset routes list what the run touched and serve only those paths", 
     assert.equal((await s.call(`${runPath}/asset?path=${encodeURIComponent(bad)}`)).status, 404, bad);
   }
   assert.equal((await s.call(`${runPath}/asset`)).status, 404);
-  assert.equal((await s.call(`/api/chain/run/proj/19990101-000000/assets`)).status, 404);
+  assert.equal((await s.call(`/api/chain/run/${e.slug}/19990101-000000/assets`)).status, 404);
   assert.equal((await s.call(`${runPath}/assets`, { method: "POST", body: {} })).status, 404);
   s.stop();
 });
 
 test("chain feed, line and file routes are read-only GETs; the removed open route is a 404", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   mkdirSync(join(e.runDir, "notes"));
   writeFileSync(join(e.runDir, "notes", "gen-1.md"), "# note\n");
   writeFileSync(join(e.runDir, "contract.md"), "contract text\n");
@@ -450,6 +455,7 @@ test("chain feed, line and file routes are read-only GETs; the removed open rout
 
 test("chain stop writes STOP; resume is 409 while pre-flight refuses; answer is 400 without a hash and 409 without an open BLOCKED torch", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const s = await bootChain(e);
   const stopped = await s.call(`${runPath}/stop`, { method: "POST" });
   assert.deepEqual(stopped.json, { pid: null, signalled: false });
@@ -473,7 +479,7 @@ test("chain new is 400 without a goal or a Next, and 404 for an unknown handoff"
   assert.match((await s.call("/api/chain/new", { method: "POST", body: { goal: "it works" } })).json.error, /Next/);
   const gone = await s.call("/api/chain/new", { method: "POST", body: { goal: "it works", handoff: join(e.proj, "nope.md") } });
   assert.equal(gone.status, 404);
-  assert.deepEqual(readdirSync(join(e.cfg, "chain", "proj")), [CHAIN_RUN]);
+  assert.deepEqual(readdirSync(join(e.cfg, "chain", e.slug)), [CHAIN_RUN]);
   s.stop();
 });
 
@@ -487,7 +493,7 @@ test("chain new refused by pre-flight is 409 and leaves no run dir, from a typed
     assert.equal(r.status, 409, JSON.stringify(body));
     assert.match(r.json.error, /free disk/);
   }
-  assert.deepEqual(readdirSync(join(e.cfg, "chain", "proj")), [CHAIN_RUN]);
+  assert.deepEqual(readdirSync(join(e.cfg, "chain", e.slug)), [CHAIN_RUN]);
   s.stop();
 });
 
@@ -495,12 +501,12 @@ test("chain new from a handoff whose file names no project runs in the dashboard
   const e = chainFixture();
   writeFileSync(join(e.proj, ".engram", "config.json"), JSON.stringify({ chain: { free_disk_floor_gb: 1e9 } }));
   const s = await bootChain(e);
-  const abs = join(e.cfg, "torch", "saved", "proj", "no-project.md");
+  const abs = join(savedDirOf(e), "no-project.md");
   writeFileSync(abs, "---\ntitle: no project\nname: no-project\nscope: project\nlast_verified: 2026-08-01\nttl: 30d\n---\n# handed\n\n## Next   do it\n");
   const r = await s.call("/api/chain/new", { method: "POST", body: { goal: "it works", handoff: abs } });
   assert.equal(r.status, 409);
   assert.match(r.json.error, /free disk/);
-  assert.deepEqual(readdirSync(join(e.cfg, "chain", "proj")), [CHAIN_RUN]);
+  assert.deepEqual(readdirSync(join(e.cfg, "chain", e.slug)), [CHAIN_RUN]);
   s.stop();
 });
 
@@ -542,7 +548,7 @@ test("starters list in state, and a starter chain new is 404 unknown, 400 unmatc
   const pre = await s.call("/api/chain/new", { method: "POST", body: { starter: STARTER.name, input: "PROJ-9" } });
   assert.equal(pre.status, 409);
   assert.match(pre.json.error, /free disk/);
-  assert.deepEqual(readdirSync(join(e.cfg, "chain", "proj")), [CHAIN_RUN]);
+  assert.deepEqual(readdirSync(join(e.cfg, "chain", e.slug)), [CHAIN_RUN]);
   s.stop();
 });
 
@@ -557,7 +563,7 @@ test("a command starter runs its command with the matched input and reports its 
   const bad = await s.call("/api/chain/new", { method: "POST", body: { starter: "run 3", input: "PROJ-7" } });
   assert.equal(bad.status, 409);
   assert.equal(bad.json.error, "nope");
-  assert.deepEqual(readdirSync(join(e.cfg, "chain", "proj")), [CHAIN_RUN]);
+  assert.deepEqual(readdirSync(join(e.cfg, "chain", e.slug)), [CHAIN_RUN]);
   s.stop();
 });
 
@@ -624,6 +630,7 @@ test("a starter runs its prepare command before its own command, and a failed pr
 
 test("chain clear hides a dead run from the list; a live run is refused with 400", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const s = await bootChain(e);
   writeFileSync(join(e.runDir, "driver.pid"), `${process.pid}\n`);
   const refused = await s.call(`${runPath}/clear`, { method: "POST" });
@@ -640,6 +647,7 @@ test("chain clear hides a dead run from the list; a live run is refused with 400
 
 test("chain resume and answer are 409 while a driver is alive, and answer leaves the torch unanswered", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const blockedTorch = "# g\n\n## Next   BLOCKED: which port?\n";
   writeFileSync(join(e.runDir, "gen-1.torch.md"), blockedTorch);
   writeFileSync(join(e.runDir, "driver.pid"), `${process.pid}\n`);
@@ -656,6 +664,7 @@ test("chain resume and answer are 409 while a driver is alive, and answer leaves
 
 test("chain answer is 409 on a closed run and leaves the torch unanswered", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const blockedTorch = "# g\n\n## Next   BLOCKED: which port?\n";
   writeFileSync(join(e.runDir, "gen-1.torch.md"), blockedTorch);
   const s = await bootChain(e);
@@ -672,6 +681,7 @@ test("chain answer is 409 on a closed run and leaves the torch unanswered", asyn
 
 test("chain message is 400 on empty text and 409 without a live generation", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   const s = await bootChain(e);
   const empty = await s.call(`${runPath}/message`, { method: "POST", body: { text: "   " } });
   assert.equal(empty.status, 400);
@@ -683,6 +693,7 @@ test("chain message is 400 on empty text and 409 without a live generation", asy
 
 test("chain message reaches the live generation's session and reports which generation", async () => {
   const e = chainFixture();
+  const runPath = runPathOf(e);
   writeFileSync(join(e.runDir, "child.pid"), `${process.pid}\n`);
   const sessions = join(e.cfg, "sessions");
   mkdirSync(sessions, { recursive: true });
@@ -817,7 +828,7 @@ test("work: a global provider's items come back with each run joined to its chai
   const [p] = r.json.providers;
   assert.deepEqual([p.name, p.title, p.note, p.error], ["Reviews", "Code reviews", "paused", undefined]);
   const runs = p.items[0].children[0].runs;
-  assert.deepEqual(runs[0].chain, { key: `proj/${CHAIN_RUN}`, state: "dead", latestGen: 1, cost: 1.25, cleared: false });
+  assert.deepEqual(runs[0].chain, { key: `${e.slug}/${CHAIN_RUN}`, state: "dead", latestGen: 1, cost: 1.25, cleared: false });
   assert.equal(runs[1].chain, null);
   assert.equal(runs[2].chain, null);
   assert.deepEqual(p.items[0].runs, []);
@@ -872,12 +883,12 @@ test("work: with no provider configured the built-in Local chains board lists ru
   const [p] = r.json.providers;
   assert.deepEqual([p.name, p.title, p.actions], ["Local chains", "Local chains", []]);
   assert.deepEqual(p.board.stages.map((st) => [st.key, st.states.map((x) => x.key)]), [["chains", ["up-next", "running", "stopped", "done"]]]);
-  const card = p.items.find((i) => i.key === `proj/${CHAIN_RUN}`);
-  assert.deepEqual([card.title, card.project, card.place.stage, card.place.state, card.place.needs, card.place.reason], ["opener", "proj", "chains", "stopped", true, "Driver died"]);
-  assert.equal(card.runs[0].chain.key, `proj/${CHAIN_RUN}`);
+  const card = p.items.find((i) => i.key === `${e.slug}/${CHAIN_RUN}`);
+  assert.deepEqual([card.title, card.project, card.place.stage, card.place.state, card.place.needs, card.place.reason], ["opener", e.slug, "chains", "stopped", true, "Driver died"]);
+  assert.equal(card.runs[0].chain.key, `${e.slug}/${CHAIN_RUN}`);
   assert.equal(card.runs[0].chain.state, "dead");
   const loose = p.items.find((i) => i.key.startsWith("handoff:"));
-  assert.deepEqual([loose.title, loose.project, loose.place.state, loose.runs], ["loose handoff", "proj", "up-next", []]);
+  assert.deepEqual([loose.title, loose.project, loose.place.state, loose.runs], ["loose handoff", e.slug, "up-next", []]);
   assert.equal(p.items.some((i) => i.key.startsWith("other/")), false);
   s.stop();
 });
@@ -932,7 +943,7 @@ test("work: vulns pass through with every group, card and run joined to its chai
   ] } }));
   const s = await bootChain(e);
   const [p, b] = (await s.call("/api/work")).json.providers;
-  const link = { key: `proj/${CHAIN_RUN}`, state: "dead", latestGen: 1, cost: 1.25, cleared: false };
+  const link = { key: `${e.slug}/${CHAIN_RUN}`, state: "dead", latestGen: 1, cost: 1.25, cleared: false };
   assert.equal(p.vulns.title, "Vulns");
   assert.equal(p.vulns.error, null);
   assert.equal(p.vulns.groups.length, 1);

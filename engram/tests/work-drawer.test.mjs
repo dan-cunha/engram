@@ -1,22 +1,26 @@
 // Work tab: a card click opens its focus panel in place, with the chain run mounted there when the card has one. Drives the real dashboard in headless Chrome over CDP; skips when no Chrome is installed.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { skip, sleep, bootDashboard, bootChrome, openPage } from "./chrome-helpers.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 const OLD = "20261012-100000", NEW = "20261013-100000";
 
+const BASE = realpathSync(mkdtempSync(join(tmpdir(), "engram-drawer-")));
+const SLUG = projectKey(join(BASE, "proj"));
+
 function fixture() {
-  const base = mkdtempSync(join(tmpdir(), "engram-drawer-"));
+  const base = BASE;
   const cfg = join(base, "cfg"), proj = join(base, "proj");
   mkdirSync(join(cfg, "engram"), { recursive: true });
   mkdirSync(join(proj, ".git"), { recursive: true });
   mkdirSync(join(proj, ".engram", "stash"), { recursive: true });
   const dirs = {};
   for (const [run, started] of [[OLD, "2026-10-12T10:00:00Z"], [NEW, "2026-10-13T10:00:00Z"]]) {
-    const dir = join(cfg, "chain", "proj", run);
+    const dir = join(cfg, "chain", SLUG, run);
     mkdirSync(join(dir, "tools"), { recursive: true });
     writeFileSync(join(dir, "run.json"), JSON.stringify({ goal: `Done when: ${run} holds`, check: null, cwd: proj, started, budgets: { gen_wall_clock_hours: 3 } }));
     writeFileSync(join(dir, "gen-0.torch.md"), "# opener\n\n## Next   step one\n");
@@ -130,13 +134,13 @@ test("a card with runs mounts its picked run in the focus panel, docked, and the
     await page.until(boardReady(CARD1), "the board");
     await page.click(cardSel(CARD1));
     await page.until(drawerOpen, "the drawer");
-    await page.until(chainIn(`proj/${NEW}`), "the newest run in the panel");
+    await page.until(chainIn(`${SLUG}/${NEW}`), "the newest run in the panel");
     assert.equal(await page.js(`document.querySelector("#work").classList.contains("wide")`), false);
     assert.equal(await page.js(`document.querySelectorAll("#wf [data-ch=run]").length`), 0);
     await page.click(`#wf [data-ch="details"]`);
     await page.until(`document.querySelectorAll('#wf .rd [data-ch="run"]').length === 2`, "a Runs row per run");
-    await page.click(`#wf .rd [data-ch="run"][data-v="proj/${OLD}"]`);
-    await page.until(chainIn(`proj/${OLD}`), "the older run in the panel");
+    await page.click(`#wf .rd [data-ch="run"][data-v="${SLUG}/${OLD}"]`);
+    await page.until(chainIn(`${SLUG}/${OLD}`), "the older run in the panel");
     assert.equal(await page.js(onWork), true);
     assert.match(await page.js("location.hash"), /tab=work/);
     await page.js(`document.querySelector('[data-dr="close"]').click()`);
@@ -179,9 +183,9 @@ test("a card without runs keeps the plain panel at the narrow width", { skip }, 
 for (const tab of ["work", "chains", "chain"]) {
   test(`a #tab=${tab}&run= link opens that run in the Work focus panel`, { skip }, async () => {
     await withDashboard(async (d) => {
-      const page = await d.open(`&tab=${tab}&run=${encodeURIComponent(`proj/${NEW}`)}`);
+      const page = await d.open(`&tab=${tab}&run=${encodeURIComponent(`${SLUG}/${NEW}`)}`);
       await page.until(drawerOpen, "the panel");
-      await page.until(chainIn(`proj/${NEW}`), "the run");
+      await page.until(chainIn(`${SLUG}/${NEW}`), "the run");
       assert.equal(await page.js(onWork), true);
       assert.match(await page.js("location.hash"), /tab=work/);
     });
@@ -193,14 +197,14 @@ test("the run panel survives a tab round-trip, Escape closes it, and run polling
     const page = await d.open();
     await page.until(boardReady(CARD1), "the board");
     await page.click(cardSel(CARD1));
-    await page.until(chainIn(`proj/${NEW}`), "the run in the panel");
+    await page.until(chainIn(`${SLUG}/${NEW}`), "the run in the panel");
     await page.js(`document.querySelector('[data-tab="sessions"]').click()`);
     await page.until(`!document.querySelector("#work")`, "the Sessions tab");
     assert.equal(await page.js(`new URLSearchParams(location.hash.slice(1)).has("run")`), false);
     await page.js(`document.querySelector('[data-tab="work"]').click()`);
-    await page.until(chainIn(`proj/${NEW}`), "the run back in the panel");
+    await page.until(chainIn(`${SLUG}/${NEW}`), "the run back in the panel");
     assert.equal(await page.js(`!!document.querySelector("#wf #chain .rh-name")`), true);
-    const detailCalls = `performance.getEntriesByType("resource").filter((e) => /\\/api\\/chain\\/run\\/proj\\/[^/]+$/.test(e.name)).length`;
+    const detailCalls = `performance.getEntriesByType("resource").filter((e) => new RegExp("/api/chain/run/" + ${JSON.stringify(SLUG)} + "/[^/]+$").test(e.name)).length`;
     assert.equal(await page.js("document.hidden"), false, "a hidden page never polls");
     const open = await page.js(detailCalls);
     for (let i = 0; i < 100 && (await page.js(detailCalls)) <= open; i++) await sleep(100);

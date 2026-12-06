@@ -1,23 +1,28 @@
 // Work tab: an auto-torch run shows its parked steps as "Waiting on you" and offers Stop while armed. Drives the real dashboard in headless Chrome; skips when no Chrome is installed.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { skip, bootDashboard, bootChrome, openPage } from "./chrome-helpers.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 const LIVE = "20261120-100000", WAITING = "20261119-100000", CAPPED = "20261118-100000", CAPPED_WAITING = "20261117-100000";
 
+const FIXTURES = realpathSync(mkdtempSync(join(tmpdir(), "engram-atui-")));
+const baseOf = (capped) => join(FIXTURES, capped ? "capped" : "plain");
+const slugOf = (capped) => projectKey(join(baseOf(capped), "proj"));
+
 function fixture({ capped = false } = {}) {
-  const base = mkdtempSync(join(tmpdir(), "engram-atui-"));
+  const base = baseOf(capped);
   const cfg = join(base, "cfg"), proj = join(base, "proj");
   mkdirSync(join(cfg, "engram"), { recursive: true });
   mkdirSync(join(proj, ".git"), { recursive: true });
   mkdirSync(join(proj, ".engram", "stash"), { recursive: true });
   const key = "WAVETERM_BLOCKID=blk-ui";
   const make = (run, started, extra) => {
-    const dir = join(cfg, "chain", "proj", run);
+    const dir = join(cfg, "chain", slugOf(capped), run);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "run.json"), JSON.stringify({ kind: "autotorch", paneKey: key, goal: "Run the migration tests.", cwd: proj, started, max_chain: 10 }));
     writeFileSync(join(dir, "gen-1.torch.md"), "# migrate\n\n## Next\nRun the migration tests.\n");
@@ -65,11 +70,12 @@ after(async () => {
   try { await shared?.chrome?.close(); } finally {
     try { await Promise.all([shared?.dash?.stop(), sharedCapped?.stop()]); } finally {
       if (shared) rmSync(shared.profile, { recursive: true, force: true });
+      rmSync(FIXTURES, { recursive: true, force: true });
     }
   }
 });
 
-const runHash = (run) => `&tab=work&run=${encodeURIComponent(`proj/${run}`)}`;
+const runHash = (run, capped = false) => `&tab=work&run=${encodeURIComponent(`${slugOf(capped)}/${run}`)}`;
 
 test("a live armed run shows its open parked step, the generation, and Stop but no message box", { skip }, async () => {
   await withPage(runHash(LIVE), async (page) => {
@@ -94,7 +100,7 @@ test("a run that ended on a parked step lists it under Waiting on you, with Clea
 });
 
 test("a run whose held torch the cap cut tags it \"cut by max_chain\" and does not call it Waiting on you", { skip }, async () => {
-  await withPage(runHash(CAPPED), async (page) => {
+  await withPage(runHash(CAPPED, true), async (page) => {
     await page.until(`document.querySelector('#wf [data-ch="clear"]')`, "the Clear button");
     const text = await page.js(`document.querySelector("#wf").innerText`);
     assert.match(text, /run the tests\./);
@@ -114,6 +120,6 @@ test("on the Work board a cap-ended run needs you only when an ordinary parked s
   await withPage("&tab=work", async (page) => {
     await page.until(`document.querySelectorAll(".stk-needs .stk-row").length > 0`, "the Needs you rows");
     const needing = await page.js(`[...document.querySelectorAll(".stk-needs .stk-row")].map((r) => r.dataset.item).sort()`);
-    assert.deepEqual(needing, [`card:Local chains:proj/${CAPPED_WAITING}`, `card:Local chains:proj/${WAITING}`]);
+    assert.deepEqual(needing, [`card:Local chains:${slugOf(true)}/${CAPPED_WAITING}`, `card:Local chains:${slugOf(true)}/${WAITING}`]);
   }, { capped: true });
 });

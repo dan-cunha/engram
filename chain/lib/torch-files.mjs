@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { join, basename, dirname, resolve } from "node:path";
 import { configDir, globalStoreDir, sharedProjectRoot, readJsonObject, mergeKeys } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
+import { claimedProjectDir } from "./project-key.mjs";
 
 const DEFAULT_CUT_THRESHOLD_TOKENS = 110000;
 
@@ -43,7 +44,7 @@ export function preparedCut(cwd) {
 
 const savedRoot = () => join(configDir(), "torch", "saved");
 
-const savedDir = (cwd) => join(savedRoot(), basename(torchProjectRoot(cwd)));
+const savedDir = (cwd) => claimedProjectDir(savedRoot(), torchProjectRoot(cwd));
 
 const realOrNull = (p) => { try { return realpathSync(p); } catch { return null; } };
 

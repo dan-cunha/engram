@@ -1,13 +1,13 @@
 import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname, basename } from "node:path";
-import { globalStoreDir, projectStoreDir, savedDir, savedRoot, retiredRoot, retiredDir, sharedProjectRoot } from "./paths.mjs";
+import { globalStoreDir, projectStoreDir, savedDir, savedDirOf, savedRoot, retiredDir, retiredDirOf, sharedProjectRoot } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
 import { trackerSettled } from "./tracker.mjs";
 
 // ---- stash: ephemeral torches parked on disk (NOT records) -----------------
 // A stash is a dormant torch put down for a while. It lives in the saved folder
-// (<config>/torch/saved/<project folder name>/), apart from the memory records,
+// (<config>/torch/saved/<project key>/), apart from the memory records,
 // and its presence on disk means "dormant" (disk-presence ⟺ dormant). There is
 // no index: listing scans the folder, and each file names its project.
 export function stashDir(cwd = process.cwd()) {
@@ -215,9 +215,8 @@ export function importLegacyStashes(cwd) {
   const result = { copied: [], skipped: [], clashes: [], retired: { copied: [], skipped: [], clashes: [] } };
   for (const dir of dirs) {
     const project = dirname(dirname(dir));
-    const folder = basename(project);
-    copyForward(dir, join(savedRoot(), folder), project, result);
-    copyForward(join(dirname(dir), "stash-retired"), join(retiredRoot(), folder), project, result.retired);
+    copyForward(dir, savedDirOf(project), project, result);
+    copyForward(join(dirname(dir), "stash-retired"), retiredDirOf(project), project, result.retired);
   }
   return result;
 }

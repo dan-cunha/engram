@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from "node:fs";
-import { join, dirname, basename } from "node:path";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { BIN } from "./cli-helpers.mjs";
@@ -10,6 +10,7 @@ import { gitRepo, fakeAdapter } from "./tracker-helpers.mjs";
 import { trackerCommand, trackerConfig, trackerSettled, trackerBranch, trackerIssue } from "../lib/tracker.mjs";
 import { renderDraft } from "../lib/torch.mjs";
 import { evaluateBlockedStash } from "../lib/stash.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 
 let base, cfg, proj, priorConfigDir;
 before(() => {
@@ -391,9 +392,9 @@ test("renderDraft asks its injected tracker for the issue on its own and prefers
 });
 
 const seedBlocked = (repoDir) => {
-  const dir = join(cfg, "torch", "saved", basename(repoDir));
-  mkdirSync(dir, { recursive: true });
   mkdirSync(repoDir, { recursive: true });
+  const dir = join(cfg, "torch", "saved", projectKey(repoDir));
+  mkdirSync(dir, { recursive: true });
   const put = (name, where) => writeFileSync(join(dir, `${name}.md`), `---\ntitle: ${name}\nname: ${name}\nscope: project\nlast_verified: 2026-11-20\nttl: 30d\n---\n# t\n\n## Next   BLOCKED: q\n## Where  ${where}\n## Moved  none\n`);
   put("chain-blocked-done", "T-1");
   put("chain-blocked-live", "T-1 T-2");
@@ -440,7 +441,7 @@ test("stash prune --blocked says there is no tracker and retires nothing", () =>
     assert.match(r.err, /no tracker configured \(tracker\.command\)/);
     assert.equal(r.out, "");
     assert.equal(readdirSync(dir).length, 3);
-    assert.ok(!existsSync(join(cfg, "torch", "retired", basename(repoDir))));
+    assert.ok(!existsSync(join(cfg, "torch", "retired", projectKey(repoDir))));
   }
 });
 
@@ -498,7 +499,7 @@ test("stash prune --blocked --apply keeps every stash when the tracker names no 
   assert.match(r.out, /KEEP  chain-blocked-done — the tracker named nothing to check/);
   assert.match(r.out, /retired 0 of 3/);
   assert.equal(readdirSync(dir).length, 3);
-  assert.ok(!existsSync(join(cfg, "torch", "retired", basename(repoDir))));
+  assert.ok(!existsSync(join(cfg, "torch", "retired", projectKey(repoDir))));
 });
 
 test("trackerSettled sets no timeout of its own; the adapter's per-lookup timeouts bound it", () => {
@@ -532,7 +533,7 @@ test("stash prune --blocked refuses, retiring nothing, while a retired config ke
         assert.ok(r.err.includes(`stash.${key} is no longer read`), label);
         assert.ok(r.err.includes(`${flag[key]} in tracker.command in the global config`), label);
         assert.equal(readdirSync(dir).length, 3, label);
-        assert.ok(!existsSync(join(cfg, "torch", "retired", basename(repoDir))), label);
+        assert.ok(!existsSync(join(cfg, "torch", "retired", projectKey(repoDir))), label);
       }
     }
   }

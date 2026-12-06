@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { env, tc, savedDir, retiredDir as retiredDirOf, BIN } from "./cli-helpers.mjs";
 import { splitStashes } from "../lib/stash.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 
 test("stash → ls → resume injects and atomically pops", () => {
   const e = env();
@@ -104,17 +105,18 @@ function otherProjectNamedProj(e) {
   return other;
 }
 
-test("saving a name another project of the same folder name already holds writes a hashed name instead of overwriting", () => {
+test("a same-named project saves the same torch name into its own folder and leaves the first project's torch alone", () => {
   const e = env();
   const other = otherProjectNamedProj(e);
   tc(e, ["stash", "--yes", "--name", "wip", "--title", "mine", "my body"]);
   const out = JSON.parse(execFileSync(BIN, ["stash", "--yes", "--name", "wip", "--title", "theirs", "their body", "--json"], {
     cwd: other, encoding: "utf8", env: { ...process.env, HOME: e.base, CLAUDE_CONFIG_DIR: e.cfg },
   }));
-  assert.match(out.name, /^wip-[0-9a-f]{6}$/);
-  assert.equal(out.path, join(savedDir(e), `${out.name}.md`));
+  assert.equal(out.name, "wip");
+  assert.equal(out.path, join(e.cfg, "torch", "saved", projectKey(other), "wip.md"));
+  assert.notEqual(out.path, join(savedDir(e), "wip.md"));
   assert.match(readFileSync(join(savedDir(e), "wip.md"), "utf8"), /my body/, "first project's torch untouched");
-  assert.match(readFileSync(out.path, "utf8"), new RegExp(`name: ${out.name}\\n[\\s\\S]*project: ${other}\\n`));
+  assert.match(readFileSync(out.path, "utf8"), new RegExp(`project: ${other}\\n`));
   assert.deepEqual(JSON.parse(tc(e, ["stash", "ls", "--json"])).map((s) => s.name), ["wip"]);
   assert.match(tc(e, ["stash", "--yes", "--name", "wip", "--title", "mine again", "my body 2"]), /stashed: .*wip\.md  \[mine again\]  — .* resume wip /);
   assert.match(readFileSync(join(savedDir(e), "wip.md"), "utf8"), /my body 2/, "same project still overwrites its own");
@@ -188,7 +190,7 @@ test("stash import-legacy also imports projects named by the legacy stash index"
   mkdirSync(join(e.cfg, "engram"), { recursive: true });
   writeFileSync(join(e.cfg, "engram", "stash-index.json"), JSON.stringify({ [original]: { name: "far", store: join(other, ".engram", "stash") } }));
   const r = JSON.parse(tc(e, ["stash", "import-legacy", "--json"]));
-  assert.deepEqual(r.copied.map((c) => [c.name, c.project, c.to]), [["far", other, join(e.cfg, "torch", "saved", "other", "far.md")]]);
+  assert.deepEqual(r.copied.map((c) => [c.name, c.project, c.to]), [["far", other, join(e.cfg, "torch", "saved", projectKey(other), "far.md")]]);
   assert.deepEqual(JSON.parse(tc(e, ["stash", "ls", "--all", "--json"])).map((x) => [x.name, x.project]), [["far", other]]);
   assert.ok(existsSync(original));
   rmSync(e.base, { recursive: true, force: true });

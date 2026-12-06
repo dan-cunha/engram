@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { findProjectRoot, projectStoreDir, torchConfigFiles } from "../lib/paths.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { findProjectRoot, projectStoreDir, torchConfigFiles, savedDir, savedRoot, retiredDir } from "../lib/paths.mjs";
 
 const mk = (...parts) => { const dir = join(...parts); mkdirSync(dir, { recursive: true }); return dir; };
 const tmp = (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -60,3 +61,38 @@ test("a .torch directory marks the project root when no .git is above it", () =>
     });
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+function withConfigDir(fn) {
+  const base = tmp("torch-saved-key-");
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(base, "cfg");
+  try { return fn(base); } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev;
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+test("two projects with the same folder name get different saved and retired folders", () => withConfigDir((base) => {
+  const a = mk(base, "a", "app");
+  const b = mk(base, "b", "app");
+  mk(a, ".git"); mk(b, ".git");
+  assert.notEqual(savedDir(a), savedDir(b));
+  assert.notEqual(retiredDir(a), retiredDir(b));
+  assert.match(savedDir(a), /\/saved\/app-[0-9a-f]{8}$/);
+  assert.equal(savedDir(a), savedDir(join(a, ".git")));
+}));
+
+test("a legacy folder named by basename is claimed by the first project and not seen by the second", () => withConfigDir((base) => {
+  const a = mk(base, "a", "app");
+  const b = mk(base, "b", "app");
+  mk(a, ".git"); mk(b, ".git");
+  mk(savedRoot(), "app");
+  writeFileSync(join(savedRoot(), "app", "wip.md"), "kept");
+  const first = savedDir(a);
+  assert.equal(readFileSync(join(first, "wip.md"), "utf8"), "kept");
+  assert.equal(existsSync(join(savedRoot(), "app")), false);
+  const second = savedDir(b);
+  assert.notEqual(second, first);
+  assert.equal(existsSync(second), false);
+  assert.equal(readFileSync(join(savedDir(a), "wip.md"), "utf8"), "kept");
+}));

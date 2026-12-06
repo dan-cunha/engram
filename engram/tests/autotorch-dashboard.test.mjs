@@ -12,6 +12,7 @@ import { transcriptPath } from "../../chain/lib/chain-log.mjs";
 import { createAutotorchRunDir } from "../../chain/lib/autotorch-layout.mjs";
 import { chainLink } from "../lib/work-read.mjs";
 import { threadDir, liveCount } from "../lib/ask.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 function withSandbox(fn) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "engram-at-dash-")));
@@ -30,7 +31,7 @@ const autotorchJson = (proj) => ({ kind: "autotorch", goal: "Run the tests.", cw
 test("a chain link names an auto-torch run by its run key", () => withSandbox((proj) => {
   const dir = createAutotorchRunDir(proj);
   writeRunJson(dir, autotorchJson(proj));
-  assert.equal(chainLink(dir).key, `proj/${basename(dir)}`);
+  assert.equal(chainLink(dir).key, `${projectKey(proj)}/${basename(dir)}`);
 }));
 
 test("ask finds a thread and counts a live one under the auto-torch root", () => withSandbox((proj) => {
@@ -102,7 +103,7 @@ test("the dashboard routes serve, stop and clear a run under the auto-torch root
   }
   const srv = await bootDashboard(proj, cfg);
   try {
-    const route = `/api/chain/run/proj/${basename(runDir)}`;
+    const route = `/api/chain/run/${projectKey(proj)}/${basename(runDir)}`;
     const listed = await srv.call("/api/chain/runs");
     assert.deepEqual(listed.json.runs.map((r) => r.dir), [runDir]);
     const detail = await srv.call(route);
@@ -136,7 +137,7 @@ test("the dashboard lists an armed auto-torch run, serves its generations and fe
   }
   const srv = await bootDashboard(proj, cfg);
   try {
-    const route = `/api/chain/run/proj/${basename(runDir)}`;
+    const route = `/api/chain/run/${projectKey(proj)}/${basename(runDir)}`;
     const list = (await srv.call("/api/chain/runs")).json;
     assert.deepEqual(list.runs.map((r) => [r.kind, r.state, r.gens]), [["autotorch", "live", ["handed-off", "running"]]]);
     const detail = (await srv.call(route)).json;
