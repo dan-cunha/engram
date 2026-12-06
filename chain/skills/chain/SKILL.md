@@ -8,10 +8,10 @@ argument-hint: "Done when: <condition checkable against the repo or world>"
 
 The condition is `$ARGUMENTS`. When the user asked in prose, write the `Done when:` from their ask and name it in the first line of your reply. It must be checkable against the repo or the world; a process verb never terminates.
 
-1. Make up a 2-4 word name for the run from the condition; the user does not name runs. Create the run and note the printed run dir (`<run>`):
+1. Make up a 2-4 word name for the run from the condition; the user does not name runs. Create the run and note the printed run dir (`<run>`). When the condition is a runnable command, add `--check "<command>"` so the driver runs it before accepting DONE; without it the run's record says the Done-when was unchecked:
 
    ```
-   chain new --goal "<the condition>" --name "<name>"
+   chain new --goal "<the condition>" --name "<name>" [--check "<command>"]
    ```
 
 2. Run torch:prepare in normal mode and Write the torch with the Write tool to `<run>/gen-0.torch.md`. Chain mode is the write gate: do not stash.

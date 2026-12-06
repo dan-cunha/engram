@@ -13,14 +13,14 @@ import { driverEvent, appendDriverEvent } from "./driver-events.mjs";
 import {
   DRIVER_EVENTS_FILE, runKeyOf, createRunDir, writeRunJson, runJsonPath, createToolsDir, writeContract, readContract, driverLogPath, writeChildPid,
   clearChildPid, writeDriverPid, clearDriverPid, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
-  reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes,
+  reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes, torchIndexes, reviewIndexes,
 } from "./run-layout.mjs";
 import { ChainError, generationName, readChildPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
-import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext } from "./chain-torch.mjs";
+import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext, isStalledTorch } from "./chain-torch.mjs";
 import { notify } from "./chain-notify.mjs";
 import { autofireSection } from "./autotorch.mjs";
-import { costSoFar } from "./chain-log.mjs";
-import { runState } from "./chain-runs.mjs";
+import { costSoFar, attemptsOf } from "./chain-log.mjs";
+import { runState, runLimits, DEFAULT_MAX_GENS, positiveInteger, positiveNumber } from "./chain-runs.mjs";
 import { HEADLESS_DENY_LIST, HEADLESS_NEVER_ASK, PARKED_HEADING, headlessWaitingActsLine, HEADLESS_NO_STASH_LINE } from "./wait-list.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,8 @@ const HOOK_PATH = resolve(HERE, "..", "hooks", "chain-stop.mjs");
 const CUT_HOOK_PATH = resolve(HERE, "..", "hooks", "chain-cut.mjs");
 const CLI_PATH = join(HERE, "cli.mjs");
 
+export const STALL_STOP_GENS = 3;
+const CHECK_OUTPUT_STASH_CHARS = 2000;
 const GOAL_ARG_LIMIT = 4000;
 const TELL_NEXT_CHARS = 80;
 const RETRY_WAITS_MS = [30_000, 120_000, 480_000];
@@ -68,9 +70,17 @@ function torchFromSource(source, cwd) {
   return stash.body.trim();
 }
 
-export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
+export function setRunLimits(runDir, { maxGens = null, maxCost = null }) {
+  if (maxGens !== null && positiveInteger(maxGens) === null) throw new ChainError("--max-gens takes a positive whole number");
+  if (maxCost !== null && positiveNumber(maxCost) === null) throw new ChainError("--max-cost takes a positive number of dollars");
+  const run = readRun(runDir);
+  writeRunJson(runDir, { ...run, budgets: { ...run.budgets, ...(maxGens !== null && { max_gens: maxGens }), ...(maxCost !== null && { max_cost_usd: maxCost }) } });
+}
+
+export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, maxCost = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
   if (!goal || typeof goal !== "string") throw new ChainError('engram chain new: --goal "Done when: <condition>" is required');
   if (maxGens !== null && !(Number.isInteger(maxGens) && maxGens > 0)) throw new ChainError("engram chain new: --max-gens takes a positive whole number");
+  if (maxCost !== null && !(typeof maxCost === "number" && Number.isFinite(maxCost) && maxCost > 0)) throw new ChainError("engram chain new: --max-cost takes a positive number of dollars");
   const defaults = chainConfig(cwd);
   const body = torchBody ?? (torch ? torchFromSource(torch, cwd) : null);
   const runDir = createRunDir(cwd);
@@ -84,7 +94,8 @@ export function newRun({ goal, check, name, torch, torchBody, noMcp = false, max
     started: new Date().toISOString(),
     budgets: {
       gen_wall_clock_hours: defaults.gen_wall_clock_hours,
-      ...(maxGens ? { max_gens: maxGens } : {}),
+      max_gens: maxGens ?? DEFAULT_MAX_GENS,
+      ...(maxCost ? { max_cost_usd: maxCost } : {}),
     },
     origin_session: originSession,
   });
@@ -352,9 +363,32 @@ function runCheck(run) {
   return { code: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
-export function doneRecord(torch, n) {
+export function doneRecord(torch, n, checked = true) {
   if (!torch) return torch;
-  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, Done-when check passed; record only, nothing to resume`);
+  const verdict = checked ? "Done-when check passed" : "Done-when unchecked, declared done by the generation (no --check)";
+  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, ${verdict}; record only, nothing to resume`);
+}
+
+function generationsWithoutCost(runDir) {
+  return logIndexes(runDir).filter((n) => attemptsOf(runDir, n).some((a) => a.cost == null));
+}
+
+function stalledStreak(runDir, below) {
+  const reviews = new Set(reviewIndexes(runDir));
+  let streak = 0;
+  for (const i of torchIndexes(runDir).filter((i) => i < below).reverse()) {
+    const body = readTorch(runDir, i);
+    if (!isStalledTorch(body)) break;
+    if (!reviews.has(i) && !blockedState(body)) streak += 1;
+  }
+  return streak;
+}
+
+const checkFailurePath = (runDir) => join(runDir, "check-failure.json");
+const saveCheckFailure = (runDir, failure) => writeFileSync(checkFailurePath(runDir), JSON.stringify(failure));
+const clearCheckFailure = (runDir) => rmSync(checkFailurePath(runDir), { force: true });
+function loadCheckFailure(runDir) {
+  try { return JSON.parse(readFileSync(checkFailurePath(runDir), "utf8")); } catch { return null; }
 }
 
 export const pendingPath = (runDir) => join(runDir, "notes", "pending.md");
@@ -412,11 +446,18 @@ export async function runChain(runDir, opts = {}) {
     if (blockTriage(runDir) === "triaged") return refuse(`gen-${newest.n}.torch.md is BLOCKED and unanswered; run ${prog} answer "<text>"`);
 
     let n = newest.n + 1;
-    let checkFailure = null;
+    const limits = runLimits(runDir, run);
+    const { maxGens, maxCost } = limits;
+    if (limits.recordedMaxGens === null) setRunLimits(runDir, { maxGens });
+    let checkFailure = loadCheckFailure(runDir);
+    let checkFailures = checkFailure?.count ?? 0;
+    let stalledGens = stalledStreak(runDir, n);
 
     async function runOneGeneration() {
       for (let attempt = 0; ; attempt++) {
         if (isStopped(runDir)) return { kind: "stopped" };
+        const bound = boundReached();
+        if (bound) return { kind: "bound", bound };
         if (attempt > 0) {
           const leftovers = exclusivePids(settings.exclusive_processes);
           if (leftovers.length) emit("leftover-processes", { pids: leftovers });
@@ -468,14 +509,56 @@ export async function runChain(runDir, opts = {}) {
       }
     }
 
-    for (;;) {
-      if (settings.max_gens && n > settings.max_gens) {
-        stashFor(runDir, run, "chain capped", newestTorch(runDir)?.body);
-        tell(`${prog} capped: ${settings.max_gens} generations ran without DONE (${runDir})`);
-        emit("capped", { maxGens: settings.max_gens });
-        return { outcome: "capped", generations: n - 1 };
+    const costGapClause = () => {
+      if (maxCost === null) return "";
+      const gaps = generationsWithoutCost(runDir);
+      return gaps.length ? `; the $${maxCost} cost budget could not count generation${gaps.length > 1 ? "s" : ""} ${gaps.join(", ")}: cost unavailable` : "";
+    };
+
+    const reviewPending = () => {
+      if (existsSync(reviewPath(runDir, n - 1))) return true;
+      const stall = stallCounts(runDir, n);
+      return stall.sinceReview >= settings.stall_review_gens && stall.stalled === stall.sinceReview;
+    };
+
+    const boundReached = () => {
+      const raise = (flag, unit) => `raise it with ${prog} start ${runDir} ${flag} <${unit}>`;
+      if (n > maxGens) {
+        return { outcome: "capped", prefix: "chain capped", tellText: `${prog} capped: ${maxGens} generations ran without DONE`, raise: raise("--max-gens", "n"), event: ["capped", { maxGens }] };
       }
+      const spent = costSoFar(runDir);
+      if (maxCost !== null && spent >= maxCost) {
+        const reason = `budget reached, $${spent.toFixed(2)} spent of the $${maxCost} cost budget${costGapClause()}`;
+        return { outcome: "budget-reached", prefix: "chain budget reached", tellText: `${prog} stopped after generation ${n - 1}: ${reason}`, raise: raise("--max-cost", "usd"), event: ["budget-reached", { gen: n - 1, reason }] };
+      }
+      if (stalledGens >= STALL_STOP_GENS && !reviewPending()) {
+        const why = checkFailures > 0
+          ? `the Done-when check failed ${checkFailures} time${checkFailures > 1 ? "s" : ""} in a row, last exit ${checkFailure.code}; its output is in ${checkFailurePath(runDir)}`
+          : `stalled, ${stalledGens} generations in a row moved nothing`;
+        const reason = `${why}${costGapClause()}`;
+        return { outcome: "stalled", prefix: "chain stalled", tellText: `${prog} stopped after generation ${n - 1}: ${reason}`, event: ["stalled", { gen: n - 1, reason }] };
+      }
+      return null;
+    };
+
+    const stopForBound = (bound) => {
+      const body = newestTorch(runDir)?.body;
+      const stashed = body && checkFailure ? `${body}\n\n## Last check output (exit ${checkFailure.code})\n${checkFailure.output.trim().slice(-CHECK_OUTPUT_STASH_CHARS)}` : body;
+      stashFor(runDir, run, bound.prefix, stashed);
+      const gap = bound.outcome === "capped" ? costGapClause() : "";
+      tell(`${bound.tellText}${gap}${bound.raise ? `; ${bound.raise}` : ""} (${runDir})`);
+      emit(...bound.event);
+      return { outcome: bound.outcome, generations: n - 1 };
+    };
+
+    const stalledAfter = (body, gen) => {
+      if (!isStalledTorch(body)) return 0;
+      return blockedState(body) || existsSync(reviewPath(runDir, gen)) ? stalledGens : stalledGens + 1;
+    };
+
+    for (;;) {
       const seen = await runOneGeneration();
+      if (seen.kind === "bound") return stopForBound(seen.bound);
       if (seen.kind === "stopped") emit("stopped");
       const repeated = seen.kind === "torch" ? repeatedNext(runDir, n, seen.body) : null;
       if (repeated !== null) {
@@ -490,10 +573,11 @@ export async function runChain(runDir, opts = {}) {
       const handsOff = seen.kind === "torch" || (seen.kind === "blocked" && blockTriage(runDir, n + 1) === "untriaged");
       if (handsOff) {
         if (n % settings.notify_every_gens === 0) tell(`${prog}: generation ${n} handed off, $${costSoFar(runDir).toFixed(2)} spent`);
-        const stalled = stallCounts(runDir, n + 1).stalled;
-        if (stalled === settings.stall_notify_gens) tell(`${prog} stalled: no Done-when clause moved for ${stalled} generations (${runDir})`);
+        stalledGens = stalledAfter(seen.body, n);
         n += 1;
         checkFailure = null;
+        checkFailures = 0;
+        clearCheckFailure(runDir);
         continue;
       }
       if (seen.kind === "closed") {
@@ -512,14 +596,18 @@ export async function runChain(runDir, opts = {}) {
       if (seen.kind === "done") {
         const verdict = run.check ? runCheck(run) : { code: 0, output: "" };
         if (verdict.code === 0) {
-          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n), "chain-done", true);
-          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${pendingNote(pendingItems(runDir))}`);
+          clearCheckFailure(runDir);
+          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n, Boolean(run.check)), "chain-done", true);
+          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${run.check ? "" : ", Done-when unchecked"}${pendingNote(pendingItems(runDir))}`);
           emit("done", { gen: n, checked: Boolean(run.check) });
           return { outcome: "done", generations: n };
         }
         emit("check-failed", { gen: n, code: verdict.code });
         clearDone(runDir);
-        checkFailure = verdict;
+        checkFailures += 1;
+        checkFailure = { ...verdict, count: checkFailures };
+        saveCheckFailure(runDir, checkFailure);
+        if (!existsSync(reviewPath(runDir, n))) stalledGens += 1;
         n += 1;
         continue;
       }

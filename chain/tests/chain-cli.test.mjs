@@ -26,6 +26,23 @@ test("CLI: new, status (last 20 assistant lines, cost, generation count), and st
   done(w);
 });
 
+test("CLI: start --max-gens and --max-cost record a new cap and budget on the run before the driver starts, and bad values are usage errors", () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_gens: 1 } });
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  for (const bad of [["--max-gens", "0"], ["--max-gens", "2.5"], ["--max-gens", "many"], ["--max-gens"], ["--max-cost", "0"], ["--max-cost", "free"], ["--max-cost"]]) {
+    assert.throws(() => chain(w, ["start", runDir, ...bad]), /--max-(gens|cost) must be a positive/);
+  }
+  assert.equal(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets.max_gens, 1);
+  chain(w, ["start", runDir, "--max-gens", "5", "--max-cost", "2.5"]);
+  const budgets = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets;
+  assert.equal(budgets.max_gens, 5);
+  assert.equal(budgets.max_cost_usd, 2.5);
+  const status = chain(w, ["status", runDir]);
+  assert.match(status, /generations capped at 5 · cost budget \$2\.5 \(\$0\.10 spent\)/);
+  done(w);
+});
+
 test("CLI: chain rejects unknown subcommands and flags", () => {
   const w = world();
   assert.throws(() => chain(w, ["new", "--goal", "Done when: x", "--detach"]), /unknown flag --detach/);

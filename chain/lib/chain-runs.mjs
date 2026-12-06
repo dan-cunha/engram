@@ -18,6 +18,20 @@ export function runSettings(run) {
   return { ...chainConfig(run.cwd), ...run.budgets };
 }
 
+export const DEFAULT_MAX_GENS = 10;
+export const positiveInteger = (v) => (Number.isInteger(v) && v > 0 ? v : null);
+export const positiveNumber = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+
+export function runLimits(runDir, run = readRun(runDir)) {
+  const settings = runSettings(run);
+  const recordedMaxGens = positiveInteger(settings.max_gens);
+  return {
+    recordedMaxGens,
+    maxGens: recordedMaxGens ?? (newestTorch(runDir)?.n ?? 0) + DEFAULT_MAX_GENS,
+    maxCost: positiveNumber(settings.max_cost_usd),
+  };
+}
+
 const isAlive = (pid) => Boolean(pid && processAlive(pid));
 
 export function generationState(runDir, n, { latest, childAlive, driverLines = readDriverEvents(runDir) }) {
