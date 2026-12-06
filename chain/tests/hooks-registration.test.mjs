@@ -35,3 +35,9 @@ test("every registered command runs a hook file that exists in the chain plugin"
 test("hooks.json registers neither the memory loader and guard nor the per-run chain-stop and chain-cut hooks", () => {
   assert.ok(allCommands().every((c) => !/loader\.mjs|guard\.mjs|chain-(stop|cut)\.mjs/.test(c)));
 });
+
+test("every hook command appends the node fallback folders after the user's PATH", () => {
+  const commands = allCommands();
+  assert.ok(commands.length > 0);
+  assert.ok(commands.every((c) => c.startsWith('PATH="${PATH:+$PATH:}')));
+});
