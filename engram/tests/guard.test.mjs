@@ -22,6 +22,15 @@ function decide(ev, extraEnv) {
   return out ? JSON.parse(out).hookSpecificOutput.permissionDecision : null;
 }
 
+function reasonOf(ev, extraEnv) {
+  const out = execFileSync(process.execPath, [GUARD], {
+    input: JSON.stringify(ev),
+    env: { ...process.env, ...(extraEnv || {}) },
+    encoding: "utf8",
+  }).trim();
+  return out ? JSON.parse(out).hookSpecificOutput.permissionDecisionReason : null;
+}
+
 const write = (file_path) => ({ tool_name: "Write", tool_input: { file_path } });
 const edit = (file_path) => ({ tool_name: "Edit", tool_input: { file_path } });
 const bash = (command) => ({ tool_name: "Bash", tool_input: { command } });
@@ -233,6 +242,53 @@ test("Bash plain read of a store path → allow", () => {
   assert.equal(decide(bash("grep foo /home/x/proj/.engram/list.md")), null);
 });
 
+test("only a command that writes into the store asks; reads and unrelated later commands pass", () => {
+  for (const command of [
+    "cat .engram/INDEX.md > /tmp/x",
+    "cat ~/.claude/engram/INDEX.md >> /tmp/x 2>&1",
+    "ls .engram && node -v",
+    "ls .engram; rm /tmp/scratch",
+    "cp -r .engram /tmp/backup",
+    "cd .engram && cat INDEX.md > /tmp/x",
+    "cd /tmp && rm x && cat .engram/INDEX.md",
+    `grep -c "a; b" .engram/INDEX.md | tee /tmp/count`,
+  ]) assert.equal(decide(bash(command)), null, command);
+  for (const command of [
+    "cat a > .engram/x",
+    "cat a 2>&1 >> ~/.claude/engram/x",
+    "ls && echo hi > .engram/stash/x.md",
+    "cp a.md .engram/b.md",
+    "cd .engram && rm x",
+    "cat .engram/INDEX.md | tee .engram/copy",
+    `node -e "const p='.engram/x'; require('fs').writeFileSync(p,'')"`,
+  ]) assert.equal(decide(bash(command)), "ask", command);
+});
+
+test("the ask reason names what is being written", () => {
+  const stash = /torch stash/;
+  assert.match(reasonOf(bash("engram stash --yes x")), stash);
+  assert.match(reasonOf(bash("echo hi > .engram/stash/x.md")), stash);
+  assert.match(reasonOf(write("/home/x/proj/.engram/stash/torch.md")), stash);
+  assert.doesNotMatch(reasonOf(bash("echo hi > .engram/config.json")), stash);
+  assert.doesNotMatch(reasonOf(write("/home/x/proj/.engram/config.json")), stash);
+  assert.match(reasonOf(bash("echo hi > .engram/INDEX.md")), /memory records/);
+});
+
+test("a torch library that will not load asks for engram/torch commands it cannot classify", (t) => {
+  const torchRoot = mkdtempSync(join(tmpdir(), "guard-torch-"));
+  t.after(() => rmSync(torchRoot, { recursive: true, force: true }));
+  mkdirSync(join(torchRoot, "lib"));
+  writeFileSync(join(torchRoot, "lib", "cli.mjs"), "");
+  writeFileSync(join(torchRoot, "lib", "commands.mjs"), "export const handoffCommands = (");
+  const broken = { TORCH_CLI: join(torchRoot, "lib", "cli.mjs") };
+  assert.equal(decide(bash("engram stash --yes x"), broken), "ask");
+  assert.match(reasonOf(bash("engram stash --yes x"), broken), /failed to load/);
+  assert.equal(decide(bash("cd /x && torch resume my-slug"), broken), "ask");
+  assert.equal(decide(bash("engram dashboard"), broken), null);
+  assert.equal(decide(bash("ls .engram && node -v"), broken), null);
+  assert.equal(decide(bash('echo "engram stash --yes x"'), broken), null);
+});
+
 test("a sibling path that merely starts with the store name is not the store", () => {
   const cfg = { CLAUDE_CONFIG_DIR: "/tmp/cfg" };
   assert.equal(decide(bash('ls -la ~/.claude/engram-torch-pending/ 2>&1; tail -20 ~/logs/app.log; grep -rn "log\\|appendFile" ~/.claude/plugins/local-src/engram/hooks/torch-autoclear.mjs')), null);
@@ -354,8 +410,8 @@ test("Bash writes to a record file → ask", () => {
 
 test("record reads and non-record writes are not denied", () => {
   assert.equal(decide(bash("cat .engram/note.md")), null);
-  assert.equal(decide(bash("cat .engram/note.md > /var/x/copy.md")), "ask");
-  assert.equal(decide(bash("cp .engram/note.md /var/x/copy.md")), "ask");
+  assert.equal(decide(bash("cat .engram/note.md > /var/x/copy.md")), null);
+  assert.equal(decide(bash("cp .engram/note.md /var/x/copy.md")), null);
   assert.equal(decide(bash("cp .engram/note.md .engram/history/note.20261007T000000Z.md")), "ask");
   assert.equal(decide(bash("echo x > .engram/PENDING.md")), "ask");
   assert.equal(decide(bash("engram stash --yes x")), "ask");

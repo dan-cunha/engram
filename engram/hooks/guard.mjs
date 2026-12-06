@@ -26,6 +26,14 @@ import { fileURLToPath } from "node:url";
 const DECISION = "ask";   // "ask" (inline gate) | "deny" (hard block)
 const REASON =
   "engram store write — approve to persist to memory. The model does not write memory autonomously; this is your explicit gate.";
+const STORE_PATH_REASON =
+  "engram store write — a file inside the engram store (config, pending marker or history), not a memory record. This is your explicit gate.";
+const STASH_COMMAND_REASON =
+  "torch stash write — `stash` saves a handoff and `resume <slug>` consumes one. This does not write a memory record; approve to run it.";
+const UNCLASSIFIED_COMMAND_REASON =
+  "The torch command list failed to load, so this engram/torch command cannot be checked for writes. Approve only if it does not save or consume a stash.";
+const STASH_PATH_REASON =
+  "torch stash write — a handoff file inside the engram store's stash directory, not a memory record. Approve to make this edit.";
 const RECORD_REASON =
   "engram memory records are saved through the engram:capture skill after the user's yes. This is a direct write to a record file or INDEX.md — approve it only if you want this edit made outside that skill.";
 const CHAIN_REASON = "Headless chains do not write memory. The capture skill's save.mjs is not available inside a chain run.";
@@ -73,7 +81,7 @@ const WRAPPER_OPTIONS_WITH_VALUE = new Map([
   ["command", []],
   ["nohup", []],
 ]);
-let commandWritesStore;
+let commandWritesStore, knownCommandNames, handoffUnloadable;
 
 function* tokensOf(text) {
   for (const [token] of text.matchAll(INVOCATION_TOKEN)) {
@@ -122,12 +130,21 @@ function engramArguments(segment) {
   return withoutRedirections(tokens.slice(i + 1));
 }
 
-function bashInvokesEngramWrite(cmd) {
+const isKnownCommand = (token) => knownCommandNames.some((name) => new RegExp(`^${esc(name)}(?!\\w)`).test(token.replace(/^["']/, "")));
+
+function invocationReason(args) {
+  if (commandWritesStore(args)) return STASH_COMMAND_REASON;
+  if (handoffUnloadable && args.length > 0 && !isKnownCommand(args[0])) return UNCLASSIFIED_COMMAND_REASON;
+  return null;
+}
+
+function bashInvocationReason(cmd) {
   for (const segment of commandSegments(cmd)) {
     const args = engramArguments(segment);
-    if (args && commandWritesStore(args)) return true;
+    const reason = args && invocationReason(args);
+    if (reason) return reason;
   }
-  return false;
+  return null;
 }
 
 const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(?:engram|torch)\s+([^;|&\n]*)/g;
@@ -142,14 +159,20 @@ function* execInvocationArguments(code) {
   }
 }
 
-function execInvokesEngramWrite(code) {
+function execInvocationReason(code) {
   for (const args of execInvocationArguments(code)) {
-    if (commandWritesStore(withoutRedirections([...tokensOf(args)]))) return true;
+    const reason = invocationReason(withoutRedirections([...tokensOf(args)]));
+    if (reason) return reason;
   }
-  return false;
+  return null;
 }
 
-const WRITE_TOKEN = /(^|\s)(cp|mv|rm|mkdir|dd|tee|truncate|install|sed\s+-i)\b|(^|\s)>>?/;
+const WRITE_VERB = /(?:^|[\s(`])(?:mv|rm|mkdir|tee|truncate|sed\s+-i)\b|\brm\b/;
+const COPY_VERB = /(?:^|[\s(`])(?:cp|install)\b/;
+const DD_OUTPUT = /\bdd\b[^\n]*?\bof=(\S+)/;
+const INTERPRETER = /\b(python3?|node|ruby|perl)\b/;
+const CHANGE_DIRECTORY = /^\s*(?:cd|pushd)\b/;
+const REDIRECT_TARGET = /(?<![<>=-])\d*>>?\|?\s*(?:"([^"]*)"|'([^']*)'|([^\s;|&<>()"']+))/g;
 
 // A quoted heredoc body is DATA, not commands — the shell never expands or runs
 // it. Torch bodies get piped in that way (`engram fit <<'TORCH' … TORCH`) and
@@ -165,13 +188,63 @@ const HEREDOC_QUOTED = [
 const PATH_END = "(?=$|[\\s/\x22\x27`;|&<>)*?[{},])";
 const PROJECT_STORE_MENTION = new RegExp("(?:^|[\\s/\x22\x27>={,:(])\\.engram" + PATH_END);
 const HOME_STORE_MENTION = new RegExp("(?:~|\\$HOME|\\$\\{HOME\\})[\x22\x27]?/\\.claude/engram" + PATH_END);
-function bashWritesStore(cmd) {
-  if (!cmd) return false;
+const mentionsStore = (text) => PROJECT_STORE_MENTION.test(text)
+  || new RegExp(esc(globalStore()) + PATH_END).test(text) || HOME_STORE_MENTION.test(text);
+
+function* shellSegments(cmd) {
+  let quote = null, start = 0;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i++;
+      else if (c === quote) quote = null;
+    } else if (c === "\\") i++;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === "\n" || c === ";" || c === "|" || (c === "&" && !/[<>]/.test(cmd[i - 1] ?? "") && cmd[i + 1] !== ">")) {
+      yield cmd.slice(start, i);
+      start = i + 1;
+    }
+  }
+  yield cmd.slice(start);
+}
+
+// What a shell segment writes into the store, as the text that names the target — or null.
+// A redirect writes the store only when its target is in it; a verb needs the store
+// named in the same segment (or an earlier `cd` into it); cp/install/dd write where they point.
+function storeWriteTarget(segment, inStoreDirectory) {
+  let redirectTarget = null;
+  const rest = segment.replace(REDIRECT_TARGET, (_, doubleQuoted, singleQuoted, bare) => {
+    const target = doubleQuoted ?? singleQuoted ?? bare;
+    if (!redirectTarget && mentionsStore(target)) redirectTarget = target;
+    return " ";
+  });
+  if (redirectTarget) return redirectTarget;
+  if (!inStoreDirectory && !mentionsStore(rest)) return null;
+  const destination = COPY_VERB.test(rest) ? rest.trim().split(/\s+/).at(-1) : DD_OUTPUT.exec(rest)?.[1];
+  if (destination !== undefined && (inStoreDirectory || mentionsStore(destination))) return destination;
+  return WRITE_VERB.test(rest) || SCRIPT_WRITE.test(rest) || INTERPRETER.test(rest) ? rest : null;
+}
+
+function storePathWriteTarget(cmd, { segmented }) {
+  let inStoreDirectory = false;
+  for (const segment of segmented ? shellSegments(cmd) : [cmd]) {
+    const target = storeWriteTarget(segment, inStoreDirectory);
+    if (target !== null) return target;
+    if (CHANGE_DIRECTORY.test(segment)) inStoreDirectory = mentionsStore(segment);
+  }
+  return null;
+}
+
+const stashDirectory = () => new RegExp("(?:\\.engram|\\.claude/engram|" + esc(globalStore()) + ")/stash" + PATH_END);
+const pathWriteReason = (target) => stashDirectory().test(target) ? STASH_PATH_REASON : STORE_PATH_REASON;
+
+function bashStoreWriteReason(cmd, { segmented = true } = {}) {
+  if (!cmd) return null;
   for (const re of HEREDOC_QUOTED) cmd = cmd.replace(re, "");
-  if (bashInvokesEngramWrite(cmd)) return true;
-  const touchesStore = PROJECT_STORE_MENTION.test(cmd)
-    || new RegExp(esc(globalStore()) + PATH_END).test(cmd) || HOME_STORE_MENTION.test(cmd);
-  return touchesStore && (WRITE_TOKEN.test(cmd) || SCRIPT_WRITE.test(cmd) || /\b(rm|python3?|node|ruby|perl)\b/.test(cmd));
+  const invoked = bashInvocationReason(cmd);
+  if (invoked) return invoked;
+  const target = storePathWriteTarget(cmd, { segmented });
+  return target === null ? null : pathWriteReason(target);
 }
 
 // A record is a top-level `*.md` in a store root; history/, stash/, PENDING and config.json are not.
@@ -285,22 +358,26 @@ function isCaptureSave(ev) {
   return false;
 }
 
-function isStoreWrite(ev) {
+function storeWriteReason(ev) {
   const { tool, ti } = toolCall(ev);
-  if (["Write", "Edit", "MultiEdit"].includes(tool)) return isStorePath(ti.file_path, ev.cwd);
-  if (["Bash", "exec_command"].includes(tool)) return bashWritesStore(ti.command || ti.cmd || "");
+  if (["Write", "Edit", "MultiEdit"].includes(tool)) {
+    return isStorePath(ti.file_path, ev.cwd) ? pathWriteReason(resolve(ev.cwd || process.cwd(), String(ti.file_path).replace(/^~(?=\/)/, homedir()))) : null;
+  }
+  if (["Bash", "exec_command"].includes(tool)) return bashStoreWriteReason(ti.command || ti.cmd || "");
   if (tool === "apply_patch") {
-    return String(ti.input || ti.patch || "").split("\n").some((line) => {
+    for (const line of String(ti.input || ti.patch || "").split("\n")) {
       const match = line.match(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/);
-      return match && isStorePath(resolve(ev.cwd || process.cwd(), match[1]));
-    });
+      const path = match && resolve(ev.cwd || process.cwd(), match[1]);
+      if (path && isStorePath(path)) return pathWriteReason(path);
+    }
+    return null;
   }
   if (tool === "exec") {
     const code = String(ti.code || ti.input || "");
-    return bashWritesStore(code) || execInvokesEngramWrite(code)
-      || /\*\*\* (?:Add File|Update File|Delete File|Move to): [^\n]*\.engram\//.test(code);
+    const patched = code.match(/\*\*\* (?:Add File|Update File|Delete File|Move to): [^\n]*\.engram\/[^\n]*/);
+    return bashStoreWriteReason(code, { segmented: false }) ?? execInvocationReason(code) ?? (patched && pathWriteReason(patched[0]));
   }
-  return false;
+  return null;
 }
 
 const SAVE_SCRIPT_NAME = /(?:^|\/)save\.mjs$/;
@@ -373,13 +450,17 @@ function emit(decision, reason) {
 }
 
 try {
-  ({ commandWritesStore } = await import("../lib/commands/index.mjs"));
+  const registry = await import("../lib/commands/index.mjs");
+  ({ commandWritesStore } = registry);
   if (typeof commandWritesStore !== "function") throw new Error("command registry derives no write decision");
+  knownCommandNames = registry.COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
+  const { importHandoffCommands } = await import("../lib/torch-forward.mjs");
+  handoffUnloadable = Boolean((await importHandoffCommands()).unloadable);
   const ev = readEvent();
   if (process.env.ENGRAM_CHAIN_RUN && (isCaptureSave(ev) || runsSaveScript(ev))) emit("deny", CHAIN_REASON);
   else if (!isCaptureSave(ev)) {
-    if (isRecordWrite(ev)) emit(DECISION, RECORD_REASON);
-    else if (isStoreWrite(ev)) emit(DECISION, REASON);
+    const reason = isRecordWrite(ev) ? RECORD_REASON : storeWriteReason(ev);
+    if (reason) emit(DECISION, reason);
   }
   // no output, exit 0 → defer to normal flow (allow).
 } catch {
