@@ -179,8 +179,8 @@ test("GET /api/stash/:name returns the whole parsed stash; an unknown name or st
   const r = await s.call("/api/stash/wip");
   assert.equal(r.status, 200);
   assert.deepEqual(r.json, {
-    abs: join(savedDirOf(e), "wip.md"), name: "wip", title: "work in progress", scope: "project", ttl: "30d",
-    last_verified: "2026-08-01", evidence: null, verified_against: null, supersedes: null, project: realpathSync(e.proj), run: null, kind: null, body: "torch body",
+    abs: join(savedDirOf(e), "wip.md"), name: "wip", title: "work in progress", scope: "project",
+    last_verified: "2026-08-01", project: realpathSync(e.proj), run: null, kind: null, body: "torch body",
   });
   assert.deepEqual((await s.call("/api/stash/nope")).json, { error: "no stashed torch nope" });
   assert.deepEqual((await s.call("/api/stash/wip?store=%2Fnowhere")).json, { error: "no stash store /nowhere" });

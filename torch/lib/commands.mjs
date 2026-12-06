@@ -35,7 +35,7 @@ export const handoffCommands = (prog) => [
       --json   print {ok, path, name, title} as one JSON line (failures print {ok:false, error}, exit 1)
   ${prog} stash ls [--all] [--json] [--prune] [--stash-dir <path>]   list stashed torches (this repo, or --all across repos); --json prints every stash with its body (--all: one row per saved torch, with its project)
       --prune   accepted and ignored; saved torches have no index to prune
-  ${prog} stash rename <slug> <title> [--json] [--stash-dir <path>]   retitle a stashed torch; the slug may be a unique substring, an ambiguous one is refused (--title <text> in place of the positional title; --json prints {ok, name, title})
+  ${prog} stash rename <slug> <title> [--json] [--stash-dir <path>]   retitle a stashed torch (--title <text> in place of the positional title; --json prints {ok, name, title})
   ${prog} stash prune [--apply]      delete finished chain-done stashes (open and blocked threads stay)
   ${prog} stash prune --blocked [--apply]   move chain-blocked stashes to <config>/torch/retired/<project folder name>/ when the tracker.command tracker reports every ref in ## Where settled (dry-run default; unknown, nothing named, or a malformed reply = keep; refuses while stash.blocked_retire_* config keys remain)`,
   },
