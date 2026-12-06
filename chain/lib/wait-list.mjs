@@ -46,7 +46,7 @@ export const inPaneWaitingActsText = ({ user_name: name, user_subject_pronoun: t
 export const HEADLESS_DENY_LIST = [
   "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * +*)", "Bash(git push * -f*)", "Bash(git push * --force*)", "Bash(git push *--delete*)", "Bash(git push -d*)", "Bash(git push * -d*)","Bash(git reset --hard*)", "Bash(git clean*)", "Bash(brew *)", "Bash(sudo *)",
   "Bash(reboot*)", "Bash(shutdown*)", "Bash(pmset*)", "Bash(rm -rf*)",
-  "Bash(torch stash*)", "Bash(torch resume*)", "Bash(engram stash*)", "Bash(engram torch stash*)", "Bash(engram torch resume*)", "Bash(engram resume*)", "Bash(dashboard stash*)", "Bash(dashboard resume*)",
+  "Bash(torch stash*)", "Bash(torch resume*)", "Bash(engram stash*)", "Bash(engram torch stash*)", "Bash(engram torch resume*)", "Bash(engram resume*)", "Bash(dashboard stash*)", "Bash(dashboard torch stash*)", "Bash(dashboard torch resume*)", "Bash(dashboard resume*)",
   "Bash(*skills/capture/save.mjs*)",
   "Bash(claude *)", "AskUserQuestion",
 ];

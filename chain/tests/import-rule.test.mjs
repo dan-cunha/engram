@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
-const ENGRAM_ROOT = resolve(ROOT, "..", "engram");
+const FORBIDDEN_PLUGINS = ["engram", "dashboard"];
+const pluginRootOf = (name) => resolve(ROOT, "..", name);
 const SELF = join(HERE, "import-rule.test.mjs");
 
 const rootsOf = (engramRoot) => [engramRoot, ...(existsSync(engramRoot) ? [realpathSync(engramRoot)] : [])];
@@ -54,56 +55,61 @@ const resolveSpecifier = (spec, fromDir) => {
   return null;
 };
 
-const importsEngram = (source, fromDir, engramRoot) => specifiersOf(source).filter((spec) => {
+const importsPlugin = (source, fromDir, engramRoot) => specifiersOf(source).filter((spec) => {
   const target = resolveSpecifier(spec, fromDir);
   return target !== null && isUnder(target, engramRoot);
 });
 
-const NAMES_ENGRAM_PATH = /\.\.\/engram(?![\w-])|["'`]engram\/|["']\.\.(?:\/\.\.)*["']\s*,\s*["']engram["']/;
+const namesPluginPath = (name) => new RegExp(`\\.\\./${name}(?![\\w-])|["'\`]${name}\\/|["']\\.\\.(?:\\/\\.\\.)*["']\\s*,\\s*["']${name}["']`);
 
-const scan = () => scanTree(ROOT, ENGRAM_ROOT);
-const chainFiles = () => scan().files.filter((file) => file !== SELF);
+const scan = (pluginRoot) => scanTree(ROOT, pluginRoot);
+const chainFiles = (pluginRoot) => scan(pluginRoot).files.filter((file) => file !== SELF);
 
-test("no file under chain imports anything from the engram plugin, statically or dynamically", () => {
-  const offenders = [];
-  for (const file of chainFiles()) {
-    for (const spec of importsEngram(readFileSync(file, "utf8"), dirname(file), ENGRAM_ROOT)) offenders.push(`${relative(ROOT, file)} imports ${spec}`);
-  }
-  assert.deepEqual(offenders, []);
-});
+for (const plugin of FORBIDDEN_PLUGINS) {
+  const pluginRoot = pluginRootOf(plugin);
+  const namesPath = namesPluginPath(plugin);
 
-test("no file under chain reads the engram plugin by path", () => {
-  const offenders = [];
-  for (const file of chainFiles()) {
-    if (NAMES_ENGRAM_PATH.test(readFileSync(file, "utf8"))) offenders.push(`${relative(ROOT, file)} names the engram plugin path`);
-  }
-  assert.deepEqual(offenders, []);
-});
+  test(`no file under chain imports anything from the ${plugin} plugin, statically or dynamically`, () => {
+    const offenders = [];
+    for (const file of chainFiles(pluginRoot)) {
+      for (const spec of importsPlugin(readFileSync(file, "utf8"), dirname(file), pluginRoot)) offenders.push(`${relative(ROOT, file)} imports ${spec}`);
+    }
+    assert.deepEqual(offenders, []);
+  });
 
-test("no symlink under chain lands in the engram plugin", () => {
-  assert.deepEqual(scan().symlinksIntoEngram.map((path) => relative(ROOT, path)), []);
-});
+  test(`no file under chain reads the ${plugin} plugin by path`, () => {
+    const offenders = [];
+    for (const file of chainFiles(pluginRoot)) {
+      if (namesPath.test(readFileSync(file, "utf8"))) offenders.push(`${relative(ROOT, file)} names the ${plugin} plugin path`);
+    }
+    assert.deepEqual(offenders, []);
+  });
 
-test("the guards flag every way to reach the engram plugin", () => {
-  const dir = join("/plugins", "chain", "lib");
-  const engram = "/plugins/engram";
-  assert.equal(importsEngram(`import x from "../../engram/lib/a.mjs";`, dir, engram).length, 1);
-  assert.equal(importsEngram(`const x = require("../../engram/lib/a.cjs");`, dir, engram).length, 1);
-  assert.equal(importsEngram(`await import("/plugins/engram/lib/a.mjs");`, dir, engram).length, 1);
-  assert.equal(importsEngram(`import x from "file:///plugins/engram/lib/a.mjs";`, dir, engram).length, 1);
-  assert.equal(importsEngram(`import x from "../../torch/lib/a.mjs";`, dir, engram).length, 0);
-  assert.equal(importsEngram(`import x from "node:fs";`, dir, engram).length, 0);
-  assert.ok(NAMES_ENGRAM_PATH.test(`const p = join(HERE, "..", "..", "engram");`));
-  assert.ok(NAMES_ENGRAM_PATH.test(`const p = "../engram/lib";`));
-  assert.ok(NAMES_ENGRAM_PATH.test(`const p = join(root, "engram/lib");`));
-});
+  test(`no symlink under chain lands in the ${plugin} plugin`, () => {
+    assert.deepEqual(scan(pluginRoot).symlinksIntoEngram.map((path) => relative(ROOT, path)), []);
+  });
+
+  test(`the guards flag every way to reach the ${plugin} plugin`, () => {
+    const dir = join("/plugins", "chain", "lib");
+    const root = `/plugins/${plugin}`;
+    assert.equal(importsPlugin(`import x from "../../${plugin}/lib/a.mjs";`, dir, root).length, 1);
+    assert.equal(importsPlugin(`const x = require("../../${plugin}/lib/a.cjs");`, dir, root).length, 1);
+    assert.equal(importsPlugin(`await import("/plugins/${plugin}/lib/a.mjs");`, dir, root).length, 1);
+    assert.equal(importsPlugin(`import x from "file:///plugins/${plugin}/lib/a.mjs";`, dir, root).length, 1);
+    assert.equal(importsPlugin(`import x from "../../torch/lib/a.mjs";`, dir, root).length, 0);
+    assert.equal(importsPlugin(`import x from "node:fs";`, dir, root).length, 0);
+    assert.ok(namesPath.test(`const p = join(HERE, "..", "..", "${plugin}");`));
+    assert.ok(namesPath.test(`const p = "../${plugin}/lib";`));
+    assert.ok(namesPath.test(`const p = join(root, "${plugin}/lib");`));
+  });
+}
 
 test("ENGRAM_ROOT as a project-root variable is not an engram plugin path", () => {
   for (const source of [
     `env: { ENGRAM_ROOT: mkdtempSync(join(tmpdir(), "engram-chain-")) }`,
     `const ENGRAM_ROOT = process.env.ENGRAM_ROOT ?? join(homedir(), ".claude", "engram");`,
     `ENGRAM_ROOT="$(mktemp -d)/engram-project"`,
-  ]) assert.equal(NAMES_ENGRAM_PATH.test(source), false, source);
+  ]) assert.equal(namesPluginPath("engram").test(source), false, source);
 });
 
 test("symlinks into the engram plugin are found, dirs and files, and other symlinks are followed", () => {
