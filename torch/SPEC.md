@@ -78,7 +78,7 @@ Over the cap means recompress, never truncate. Not cap-checked: gen-0 chain seed
 
 ## Waiting torch
 
-The torch parked to survive `/clear`, picked up by the next session started in the same terminal pane.
+The torch parked to survive `/clear`, picked up by the next session started in the same terminal pane and the same project: the session's folder is the record's `cwd` or inside it, or the other way round. A session in another project leaves it parked.
 
 - Folder: `<config>/engram-torch-pending/`, where `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.
 - Pane key: the first of these environment variables that is set and non-empty, as `NAME=value`, tried in this order (innermost multiplexer first). None set means no pane key, and nothing is parked.

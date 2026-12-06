@@ -9,8 +9,8 @@ import { scanTail } from "../lib/transcript-tail.mjs";
 const DEFAULT_CUT = 150000;
 
 function pauseCut() {
-  const valid = [process.env.TORCH_PAUSE_TOKENS, process.env.LANE_PAUSE_TOKENS].find((v) => v && /^\d+$/.test(v));
-  return valid ? Number(valid) : DEFAULT_CUT;
+  const configured = process.env.TORCH_PAUSE_TOKENS;
+  return configured && /^\d+$/.test(configured) ? Number(configured) : DEFAULT_CUT;
 }
 
 export function lastContextTokens(transcript) {
@@ -36,7 +36,7 @@ export function contextLine(tokens, cut) {
 }
 
 function markerPath(sessionId) {
-  const dir = process.env.TORCH_STATE_DIR || process.env.LANE_STATE_DIR || tmpdir();
+  const dir = process.env.TORCH_STATE_DIR || tmpdir();
   return join(dir, `torch-context-size-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_")}`);
 }
 

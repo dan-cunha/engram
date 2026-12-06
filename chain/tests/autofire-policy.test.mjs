@@ -7,16 +7,17 @@ import { tmpdir } from "node:os";
 import { asksUserToCheck, decide, needsUser } from "../hooks/next-autofire.mjs";
 import { decideArm } from "../hooks/auto-torch-arm.mjs";
 import { policyOf } from "../hooks/autofire-patterns.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 import { autofireConfig, AUTOFIRE_DEFAULTS } from "../lib/autotorch.mjs";
 import { dashboardMessages, transcriptPath } from "../lib/chain-log.mjs";
 
 const BASE_CFG = { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true };
 const SAM = { user_name: "Sam", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
 const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null };
-const ARMED = { ...FRESH, armed: true };
+const ARMED = { ...FRESH, armed: true, policySession: "s1" };
 
 const verdictFor = ({ message, cfg, state = ARMED, tokens = 1000, stopHookActive = true }) =>
-  decide({ message, env: {}, cfg, state, stopHookActive, tokens, canTorch: () => true, pendingAuto: false }).verdict;
+  decide({ message, env: {}, cfg, state, stopHookActive, tokens, sessionId: "s1", canTorch: () => true, pendingAuto: false }).verdict;
 
 const RUN_MESSAGE = "Done.\n\nNext: run the migration tests.";
 const TORCH_MESSAGE = "Done.\n\nNext 🔦 (migrate): run the migration tests.";
@@ -24,28 +25,40 @@ const PARK_MESSAGE = "Done.\n\nNext: push the branch.";
 const VERIFY_MESSAGE = "Done.\n\nNext: Sam, check whether the button triggers the save.";
 
 const TODAY_NEEDS_SAM =
+  "Judge the `Next:` line the hook gives you. " +
   "If this Next needs Sam (a push, opening/merging/closing a PR or MR, a merge on the remote, a deploy, publishing a release, sending or posting to an external service or person, a deletion outside the repo or worktree, " +
   "a physical or credential step only she can do, or a choice in her domain: taste, scope expansion, money, someone else's work, or her requirements conflicting), do not run it. " +
-  "Local work is not parked: local merges and fast-forwards, deletes inside the repo, release builds, and deleting merged branches locally or on origin. " +
-  "Park it. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on it. " +
+  "Park that Next. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on that Next. " +
   "Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.";
+  "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output. " +
+  "Local work is not a reason to park: local merges and fast-forwards, deletes inside the repo, release builds, and deleting merged branches locally or on origin.";
 
-test("configured as Sam, every emitted reason is today's text byte for byte", () => {
+test("configured as Sam, the armed context carries today's park policy byte for byte, once", () => {
+  const armed = armedContext(policyOf({ ...BASE_CFG, ...SAM }));
+  assert.equal(armed.split(TODAY_NEEDS_SAM).length, 2);
+  assert.ok(armed.startsWith("Next auto-fire is armed in this pane."));
+  assert.ok(armed.endsWith(`The arm carries across its own handoffs and ends with the run or when Sam says "auto torch off".`));
+});
+
+test("configured as Sam, every emitted reason is a short pointer to that policy", () => {
   const cfg = { ...BASE_CFG, ...SAM };
-  assert.equal(verdictFor({ message: TORCH_MESSAGE, cfg }).reason, `Next auto-fire: run the torch:torch skill on this Next now. Do not wait for Sam's go; the only exception is a Next that needs Sam, below. ${TODAY_NEEDS_SAM}\nNext 🔦 (migrate): run the migration tests.`);
-  assert.equal(verdictFor({ message: RUN_MESSAGE, cfg }).reason, `Next auto-fire: run this Next now, inline, in this session (no torch). Do not wait for Sam's go; the only exception is a Next that needs Sam, below. ${TODAY_NEEDS_SAM}\nNext: run the migration tests.`);
+  assert.equal(verdictFor({ message: TORCH_MESSAGE, cfg }).reason, "Next auto-fire: run the torch:torch skill on this Next now, unless the auto-fire park policy says it needs Sam.\nNext 🔦 (migrate): run the migration tests.");
+  assert.equal(verdictFor({ message: RUN_MESSAGE, cfg }).reason, "Next auto-fire: run this Next now, inline (no torch), unless the auto-fire park policy says it needs Sam.\nNext: run the migration tests.");
   assert.equal(
     verdictFor({ message: PARK_MESSAGE, cfg }).reason,
-    "Next auto-fire: this Next needs Sam, so do NOT run it. Park it. Finish every other in-scope step that is unblocked and does not need Sam, " +
-    "skipping steps that depend on the parked one. Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-    "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.\nNext: push the branch.",
+    "Next auto-fire: this Next needs Sam, so do NOT run it. Park it per the auto-fire park policy.\nNext: push the branch.",
   );
   assert.equal(
     verdictFor({ message: VERIFY_MESSAGE, cfg, state: ARMED, stopHookActive: false }).reason,
     "Next auto-fire: this Next asks Sam to check or verify something. Try it first: run the check yourself (headless run, screenshot, log) and report what you saw. " +
     "Only if it is a physical or credential step, leave it, batch it with everything else Sam must do, and list what to watch for first.",
   );
+});
+
+test("configured as Sam, a session that never received the policy gets it in full, once, after the pointer line", () => {
+  const cfg = { ...BASE_CFG, ...SAM };
+  const reason = verdictFor({ message: PARK_MESSAGE, cfg, state: { ...ARMED, policySession: null } }).reason;
+  assert.equal(reason, `Next auto-fire: this Next needs Sam, so do NOT run it. Park it per the auto-fire park policy.\nNext: push the branch.\n\nThe auto-fire park policy applies to every Next auto-fire request in this session; later requests only point to it. Run a Next that does not need Sam without waiting for Sam's go. ${TODAY_NEEDS_SAM}`);
 });
 
 test("with no name configured, every emitted reason names the generic user, uses no personal pronouns and not a configured name", () => {
@@ -61,15 +74,17 @@ test("with no name configured, every emitted reason names the generic user, uses
     assert.doesNotMatch(reason, /\b(he|him|his|she|her|hers)\b/i);
     assert.doesNotMatch(reason, new RegExp(SAM.user_name));
   }
-  assert.match(reasons[0], /If this Next needs the user \(a push.*only they can do, or a choice in their domain.*or their requirements conflicting\)/);
+  const armed = armedContext(policyOf(BASE_CFG));
+  assert.match(armed, /If this Next needs the user \(a push.*only they can do, or a choice in their domain.*or their requirements conflicting\)/);
+  assert.doesNotMatch(armed, /\b(he|him|his|she|her|hers)\b/i);
   assert.match(reasons[3], /asks the user to check or verify something/);
   assert.match(reasons[3], /everything else the user must do/);
 });
 
-test("the name in a block reason is whatever is configured", () => {
-  const reason = verdictFor({ message: PARK_MESSAGE, cfg: { ...BASE_CFG, user_name: "Alex", user_subject_pronoun: "she", user_possessive_pronoun: "her" } }).reason;
-  assert.match(reason, /this Next needs Alex, so do NOT run it/);
-  assert.match(reason, /does not need Alex, skipping/);
+test("the name in a block reason and in the armed context is whatever is configured", () => {
+  const cfg = { ...BASE_CFG, user_name: "Alex", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
+  assert.match(verdictFor({ message: PARK_MESSAGE, cfg }).reason, /this Next needs Alex, so do NOT run it/);
+  assert.match(armedContext(policyOf(cfg)), /does not need Alex, skipping/);
 });
 
 test("asksUserToCheck matches the configured name and you, and not the default or another name", () => {
@@ -113,6 +128,29 @@ test("without arm_phrases in the config the default phrases still arm and disarm
   assert.equal(decideArm({ prompt: "auto torch", sessionId: "a", state: FRESH, cfg: {} }).state.armed, true);
   assert.equal(decideArm({ prompt: "turn auto-torch off", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
   assert.equal(decideArm({ prompt: "autotorch stop!", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
+});
+
+test("an arm phrase arms unless its clause is a question or negates it before the phrase", () => {
+  const armed = (prompt, cfg = {}) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg }).state.armed;
+  const armsOn = [
+    "auto torch", "turn on auto torch", "stop at the deploy step, auto torch", "when you're done, auto torch", "is it ok to auto torch? yes, auto torch",
+    "fix the thing we talked about\nauto torch", "the plan is to use auto torch", "Do the AutoTorch thing", "please go auto-torch on this",
+    "please run on autopilot now", "turn on \"auto torch\"", "don't auto torch this one, but auto torch the next", "auto next on", "and then auto torch",
+  ];
+  const armsOff = [
+    "don't auto torch this one", "I don't want you to auto torch", "no more auto torch", "no auto torch", "stop auto torch", "please don't do auto torch",
+    "do not ever auto torch", "what does auto torch do", "why doesn't auto torch work", "why isn't auto torch firing?", "does this repo have auto torch?",
+    "what does *auto torch* mean", "what happens when I say auto torch", "how about auto torch", "auto torch?", "and what is auto torch", "do you auto torch",
+    "never autotorch", "how does auto next work?",
+  ];
+  for (const prompt of armsOn) assert.equal(armed(prompt, prompt.includes("autopilot") ? { arm_phrases: ["autopilot"] } : {}), true, prompt);
+  for (const prompt of armsOff) assert.equal(armed(prompt), false, prompt);
+});
+
+test("a configured arm phrase obeys the same exclusion rule", () => {
+  const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: { arm_phrases: ["engage now"] } }).state.armed;
+  for (const prompt of ["engage now", "when you're done, engage   now", "please go engage now on this", "line one\nengage now", "don't engage now, but engage now"]) assert.equal(armed(prompt), true, prompt);
+  for (const prompt of ["don't engage now", "what does engage now do", "does this have engage now?", "no engage now"]) assert.equal(armed(prompt), false, prompt);
 });
 
 test("the auto next aliases arm, and their off forms disarm", () => {
@@ -248,7 +286,7 @@ test("an invalid name or pronoun falls back to the generic default", () => {
     const reason = reasonFor({ user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad });
     assert.match(reason, /this Next needs the user, so do NOT run it/, String(bad));
     assert.doesNotMatch(reason, /null|undefined|needs\s*,/, String(bad));
-    const torch = verdictFor({ message: TORCH_MESSAGE, cfg: { ...BASE_CFG, user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad } }).reason;
+    const torch = armedContext(policyOf({ user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad }));
     assert.match(torch, /only they can do, or a choice in their domain/, String(bad));
     assert.equal(asksUserToCheck("Next: , check the logs", { user_name: bad }), false, String(bad));
   }
@@ -316,6 +354,6 @@ test("dashboard messages are read for the run's project, so its configured name'
   const message = (sender) => ({ type: "queue-operation", operation: "enqueue", timestamp: "2026-11-23T10:00:00Z", content: `<cross-session-message from-name="${sender}">\nhi\n</cross-session-message>` });
   const file = transcriptPath(project, "dana-session");
   mkdirSync(join(file, ".."), { recursive: true });
-  writeFileSync(file, [message("Dana (engram dashboard)"), message("Dan (engram dashboard)"), message("someone else")].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  writeFileSync(file, [message("Dana (engram dashboard)"), message("the user (engram dashboard)"), message("someone else")].map((e) => JSON.stringify(e)).join("\n") + "\n");
   assert.deepEqual(dashboardMessages(project, ["dana-session"]).map((m) => m.text), ["hi", "hi"]);
 });

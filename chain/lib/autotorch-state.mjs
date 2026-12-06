@@ -1,12 +1,13 @@
 // Pane-keyed auto-torch state: arm, chain count, parked steps.
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { configDir } from "./paths.mjs";
 import { paneKey, holdsWaitingTorch, PENDING_MAX_AGE_MS } from "./pane-pending.mjs";
 import { isRunDir, recordGenSession } from "./run-layout.mjs";
 
-export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null };
+export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
 
 // Files below version 2 predate the opt-in arm and read as unarmed, which wipes the arms the old default-on wrote.
 const STATE_VERSION = 2;
@@ -58,6 +59,7 @@ export function readState(path) {
       heldNoticed: text(s.heldNoticed),
       waveCheckFailed: s.waveCheckFailed === true,
       pended: pendedOf(s.pended),
+      policySession: text(s.policySession),
       parked: Array.isArray(s.parked) ? s.parked.filter((p) => p && typeof p.text === "string").map((p) => ({ text: p.text, ts: Number.isFinite(p.ts) ? p.ts : 0 })) : [],
     };
   } catch {
@@ -70,6 +72,44 @@ export function writeState(path, state) {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ ...state, version: STATE_VERSION }));
   renameSync(tmp, path);
+}
+
+// Compares against the raw file, so a key outside the normalized shape, an older version or a corrupt file counts as a difference.
+// A missing file matches a state equal to what reading it yields, so an ordinary prompt in an unarmed pane writes nothing.
+export function stateMatchesFile(path, state) {
+  let raw;
+  try { raw = readFileSync(path, "utf8"); } catch { return isDeepStrictEqual(state, readState(path)); }
+  try { return isDeepStrictEqual(JSON.parse(raw), { ...state, version: STATE_VERSION }); } catch { return false; }
+}
+
+export const STATE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+const NOTICE_SUFFIX = ".notice.json";
+const TMP_FILE = /\.json\.\d+\.tmp$/;
+
+const sameFile = (a, b) => a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.size === b.size;
+
+// A state file is only a candidate once it is idle and unarmed: an armed pane that goes unprompted keeps its file, and an unarmed one reads the same as no file.
+// Its notice file goes with it and never on its own. Residual race: a write landing between the last stat and the rm is still lost.
+export function pruneStaleState(keepPath, now = Date.now()) {
+  const dir = dirname(keepPath);
+  let names;
+  try { names = readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    const path = join(dir, name);
+    if (path === keepPath) continue;
+    try {
+      if (TMP_FILE.test(name)) {
+        if (now - statSync(path).mtimeMs > STATE_RETENTION_MS) rmSync(path, { force: true });
+        continue;
+      }
+      if (!name.endsWith(".json") || name.endsWith(NOTICE_SUFFIX)) continue;
+      const seen = statSync(path);
+      if (now - seen.mtimeMs <= STATE_RETENTION_MS || readState(path).armed || !sameFile(seen, statSync(path))) continue;
+      rmSync(path);
+      rmSync(join(dir, name.replace(/\.json$/, NOTICE_SUFFIX)), { force: true });
+    } catch {}
+  }
 }
 
 // The one place a handoff touches pane state on the new session's side: re-arm and mark the next prompt as the handoff `go`.
@@ -86,6 +126,6 @@ export function claimHandoff({ env, sessionId, cwd, rec, now = Date.now() }) {
 // A newer plain pend replacing the file, or a claim by another session, leaves nothing to arm from.
 export function claimPended({ env, sessionId, cwd, now = Date.now() }) {
   const { armed, pended } = readState(statePath(env, sessionId));
-  if (!armed || !pended || !(now - pended.ts < PENDING_MAX_AGE_MS) || !holdsWaitingTorch(pended.ts, { env })) return null;
+  if (!armed || !pended || !(now - pended.ts < PENDING_MAX_AGE_MS) || !holdsWaitingTorch(pended.ts, { env, cwd })) return null;
   return claimHandoff({ env, sessionId, cwd, rec: pended, now });
 }

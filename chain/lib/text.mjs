@@ -6,11 +6,7 @@ export function parseFrontmatter(raw) {
     body = m[2];
     for (const line of m[1].split("\n")) {
       const i = line.indexOf(":");
-      if (i > 0) {
-        let v = line.slice(i + 1).trim();
-        if (v === "true") v = true; else if (v === "false") v = false;
-        fm[line.slice(0, i).trim()] = v;
-      }
+      if (i > 0) fm[line.slice(0, i).trim()] = line.slice(i + 1).trim();
     }
   }
   return { fm, body: body.trim() };

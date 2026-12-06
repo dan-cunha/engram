@@ -220,6 +220,36 @@ c1 = [
     assistant("2026-03-11T08:02:05Z", "Understood."),
 ]
 
+# ---------------------------------------------------------------------------
+# Fixture D1: a long session whose searchable terms live only in tool-call
+# inputs (Bash command, Write content) and in a subagent transcript (user
+# prompt, Grep pattern) — never in a user or assistant message of the parent.
+# ---------------------------------------------------------------------------
+D1_ID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+d1 = [
+    user("2026-03-01T09:00:00Z", "start the long job"),
+    assistant("2026-03-01T09:00:05Z", "On it.", tool_uses=[
+        {"id": "du1", "name": "Bash", "input": {"command": "terraform plan -out=zebratfplan"}},
+        {"id": "du2", "name": "Write", "input": {"file_path": "/repo/infra/main.tf", "content": "resource marmosetcontent {}"}},
+        {"id": "du3", "name": "Task", "input": {"description": "dig", "prompt": "delegate"}},
+        {"id": "du4", "name": "Bash", "input": {"command": "recall/bin/recall-search sentinelrecallterm --since 2w"}},
+        {"id": "du5", "name": "Bash", "input": {"command": "make deploy\n\t  --target   gnuspacing\n"}},
+    ]),
+    tool_result_user("2026-03-01T09:00:06Z", "du1", "ok"),
+    user("2026-03-12T10:00:00Z", "wrap up the long job"),
+    assistant("2026-03-12T10:00:05Z", "Wrapped."),
+]
+d1_sub = [
+    user("2026-03-01T09:01:00Z", "investigate the quokkaregression"),
+    assistant("2026-03-01T09:01:05Z", "Searching.", tool_uses=[
+        {"id": "ds1", "name": "Grep", "input": {"pattern": "wombatpattern"}},
+    ]),
+]
+d1_nested_sub = [
+    user("2026-03-01T09:02:00Z", "map the nestedokapi"),
+    assistant("2026-03-01T09:02:05Z", "Mapping."),
+]
+
 
 def main() -> None:
     _write(FIXTURES / "project-a" / f"{A1_ID}.jsonl", a1)
@@ -229,6 +259,9 @@ def main() -> None:
     _write(FIXTURES / "project-b" / f"{B2_ID}.jsonl", b2)
     _write(FIXTURES / "project-b" / f"{B3_ID}.jsonl", b3)
     _write(FIXTURES / "project-c" / f"{C1_ID}.jsonl", c1)
+    _write(FIXTURES / "project-d" / f"{D1_ID}.jsonl", d1)
+    _write(FIXTURES / "project-d" / D1_ID / "subagents" / "agent-yyy.jsonl", d1_sub)
+    _write(FIXTURES / "project-d" / D1_ID / "subagents" / "workflows" / "wf1" / "agent-zzz.jsonl", d1_nested_sub)
     print(f"Wrote fixtures under {FIXTURES}")
 
 

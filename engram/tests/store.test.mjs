@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { findProjectRoot, projectStoreDir } from "../lib/paths-config.mjs";
-import { deriveTitle, clip } from "../lib/text.mjs";
+import { deriveTitle } from "../lib/app-text.mjs";
 
 function mk(...parts) {
   const p = join(...parts);
@@ -62,11 +62,6 @@ test("deriveTitle: goal line, label-stripped, length-capped at a word boundary",
   assert.ok(long.length <= 57 && long.endsWith("…"), `capped with ellipsis: ${long}`);
   assert.ok(!long.includes("  "), "whitespace collapsed");
   assert.equal(deriveTitle(""), "untitled");
-});
-
-test("clip: bounds a line at a word boundary", () => {
-  assert.equal(clip("abc", 10), "abc", "short passes through");
-  assert.ok(clip("a".repeat(50), 10).endsWith("…"), "long ellipsized");
 });
 
 test("findProjectRoot: ENGRAM_ROOT overrides only the memory store", () => {

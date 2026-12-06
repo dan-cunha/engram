@@ -20,12 +20,22 @@
 // never a hard block). The registry is therefore imported inside the try below.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve, join, sep, dirname, basename } from "node:path";
+import { resolve, join, sep, dirname, basename, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DECISION = "ask";   // "ask" (inline gate) | "deny" (hard block)
 const REASON =
   "engram store write — approve to persist to memory. The model does not write memory autonomously; this is your explicit gate.";
+const STORE_PATH_REASON =
+  "engram store write — a file inside the engram store (config, pending marker or history), not a memory record. This is your explicit gate.";
+const UNKNOWN_STORE_PATH_REASON =
+  "engram store write — this command may change files inside the engram store (records, config, pending marker, history or stash) and the guard cannot tell which. This is your explicit gate.";
+const STASH_COMMAND_REASON =
+  "torch stash write — `stash` saves a handoff and `resume <slug>` consumes one. This does not write a memory record; approve to run it.";
+const UNCLASSIFIED_COMMAND_REASON =
+  "The torch command list failed to load, so this engram/torch command cannot be checked for writes. Approve only if it does not save or consume a stash.";
+const STASH_PATH_REASON =
+  "torch stash write — a handoff file inside the engram store's stash directory, not a memory record. Approve to make this edit.";
 const RECORD_REASON =
   "engram memory records are saved through the engram:capture skill after the user's yes. This is a direct write to a record file or INDEX.md — approve it only if you want this edit made outside that skill.";
 const CHAIN_REASON = "Headless chains do not write memory. The capture skill's save.mjs is not available inside a chain run.";
@@ -73,7 +83,7 @@ const WRAPPER_OPTIONS_WITH_VALUE = new Map([
   ["command", []],
   ["nohup", []],
 ]);
-let commandWritesStore;
+let commandWritesStore, knownCommandNames, handoffUnloadable;
 
 function* tokensOf(text) {
   for (const [token] of text.matchAll(INVOCATION_TOKEN)) {
@@ -122,12 +132,21 @@ function engramArguments(segment) {
   return withoutRedirections(tokens.slice(i + 1));
 }
 
-function bashInvokesEngramWrite(cmd) {
+const isKnownCommand = (token) => knownCommandNames.some((name) => new RegExp(`^${esc(name)}(?!\\w)`).test(token.replace(/^["']/, "")));
+
+function invocationReason(args) {
+  if (commandWritesStore(args)) return STASH_COMMAND_REASON;
+  if (handoffUnloadable && args.length > 0 && !isKnownCommand(args[0])) return UNCLASSIFIED_COMMAND_REASON;
+  return null;
+}
+
+function bashInvocationReason(cmd) {
   for (const segment of commandSegments(cmd)) {
     const args = engramArguments(segment);
-    if (args && commandWritesStore(args)) return true;
+    const reason = args && invocationReason(args);
+    if (reason) return reason;
   }
-  return false;
+  return null;
 }
 
 const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(?:engram|torch)\s+([^;|&\n]*)/g;
@@ -142,36 +161,239 @@ function* execInvocationArguments(code) {
   }
 }
 
-function execInvokesEngramWrite(code) {
+function execInvocationReason(code) {
   for (const args of execInvocationArguments(code)) {
-    if (commandWritesStore(withoutRedirections([...tokensOf(args)]))) return true;
+    const reason = invocationReason(withoutRedirections([...tokensOf(args)]));
+    if (reason) return reason;
   }
-  return false;
+  return null;
 }
 
-const WRITE_TOKEN = /(^|\s)(cp|mv|rm|mkdir|dd|tee|truncate|install|sed\s+-i)\b|(^|\s)>>?/;
+const EXEC_STORE_WRITE = /(?:^|\s)(?:cp|mv|rm|mkdir|dd|tee|truncate|install|sed\s+-i)\b|(?:^|\s)>>?|\b(?:rm|python3?|node|ruby|perl)\b/;
 
 // A quoted heredoc body is DATA, not commands — the shell never expands or runs
 // it. Torch bodies get piped in that way (`engram fit <<'TORCH' … TORCH`) and
 // routinely name `.engram/…`, contain a `>`, or quote an `engram stash` line, all
 // of which would otherwise read as a write and gate a pure measurement. Strip
 // the body before scanning. The opening `engram stash --yes <<'EOF'` sits
-// outside the stripped region, so its gate is untouched.
+// outside the stripped region, so its gate is untouched. A body fed to an
+// interpreter is a script, not data, so it stays.
 const SCRIPT_WRITE = /\b(write_text|write_bytes|writeFile(?:Sync)?|appendFile(?:Sync)?|unlink|rmtree|remove|mkdir|makedirs)\b|\bopen\([^\n]*[\x22\x27][wax][+b]?[\x22\x27]/;
 const HEREDOC_QUOTED = [
   /<<-?\s*'([A-Za-z_]\w*)'[\s\S]*?^\s*\1\s*$/gm,
   /<<-?\s*"([A-Za-z_]\w*)"[\s\S]*?^\s*\1\s*$/gm,
 ];
+const INTERPRETER_LINE = /\b(?:python[\d.]*|node(?:js)?|ruby|perl|deno|bun|tsx|ts-node|php|sh|bash|zsh)\b/;
 const PATH_END = "(?=$|[\\s/\x22\x27`;|&<>)*?[{},])";
 const PROJECT_STORE_MENTION = new RegExp("(?:^|[\\s/\x22\x27>={,:(])\\.engram" + PATH_END);
 const HOME_STORE_MENTION = new RegExp("(?:~|\\$HOME|\\$\\{HOME\\})[\x22\x27]?/\\.claude/engram" + PATH_END);
-function bashWritesStore(cmd) {
-  if (!cmd) return false;
-  for (const re of HEREDOC_QUOTED) cmd = cmd.replace(re, "");
-  if (bashInvokesEngramWrite(cmd)) return true;
-  const touchesStore = PROJECT_STORE_MENTION.test(cmd)
-    || new RegExp(esc(globalStore()) + PATH_END).test(cmd) || HOME_STORE_MENTION.test(cmd);
-  return touchesStore && (WRITE_TOKEN.test(cmd) || SCRIPT_WRITE.test(cmd) || /\b(rm|python3?|node|ruby|perl)\b/.test(cmd));
+const mentionsStore = (text) => PROJECT_STORE_MENTION.test(text)
+  || new RegExp(esc(globalStore()) + PATH_END).test(text) || HOME_STORE_MENTION.test(text);
+
+function withoutDataHeredocs(cmd) {
+  for (const re of HEREDOC_QUOTED) {
+    cmd = cmd.replace(re, (body, _delimiter, offset, whole) =>
+      INTERPRETER_LINE.test(whole.slice(whole.lastIndexOf("\n", offset - 1) + 1, offset)) ? body : "");
+  }
+  return cmd;
+}
+
+const HEREDOC_OPENER = /<<-?\s*(['"]?)([A-Za-z_]\w*)\1/y;
+
+function* shellSegments(cmd) {
+  let quote = null, start = 0, pendingDelimiter = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i++;
+      else if (c === quote) quote = null;
+    } else if (c === "\\") i++;
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === "<" && cmd[i + 1] === "<" && cmd[i + 2] !== "<" && cmd[i - 1] !== "<") {
+      HEREDOC_OPENER.lastIndex = i;
+      const opener = HEREDOC_OPENER.exec(cmd);
+      if (opener) { pendingDelimiter = opener[2]; i += opener[0].length - 1; }
+    } else if (c === "\n" && pendingDelimiter) {
+      const terminator = new RegExp(`^[ \\t]*${pendingDelimiter}[ \\t]*$`, "m").exec(cmd.slice(i + 1));
+      pendingDelimiter = null;
+      i = terminator ? i + 1 + terminator.index + terminator[0].length - 1 : cmd.length;
+    } else if (c === "\n" || c === ";" || (c === "|" && cmd[i - 1] !== ">") || (c === "&" && !/[<>]/.test(cmd[i - 1] ?? "") && cmd[i + 1] !== ">")) {
+      yield cmd.slice(start, i);
+      start = i + 1;
+    }
+  }
+  yield cmd.slice(start);
+}
+
+const REDIRECT_OPERATOR_AT = /\d*(?:&>>?|>>|>\||>&|>(?!\()|<<<|<<-?|<>|<&|<(?!\())/y;
+const WRITING_OPERATORS = new Set([">", ">>", ">|", ">&", "&>", "&>>", "<>"]);
+const FD_DUPLICATE = /^(?:\d+-?|-)$/;
+const WORD_STOP = /[\s<>&()`;|]/;
+
+// Splits one shell segment into its words and its redirect targets, honoring quotes.
+// A word keeps `raw` (as typed) and `value` (quotes removed) because a store path
+// can be split across quoted and bare pieces: "$HOME"/.claude/engram/x.
+function parseSegment(text) {
+  const words = [], writes = [];
+  let i = 0;
+  const readWord = () => {
+    let raw = "", value = "";
+    while (i < text.length && !WORD_STOP.test(text[i])) {
+      const c = text[i];
+      if (c === "\\") { raw += c + (text[i + 1] ?? ""); value += text[i + 1] ?? ""; i += 2; }
+      else if (c === "'" || c === '"') {
+        let end = i + 1;
+        while (end < text.length && text[end] !== c) end += c === '"' && text[end] === "\\" ? 2 : 1;
+        raw += text.slice(i, end + 1);
+        value += text.slice(i + 1, end).replace(/\\(["\\$`])/g, "$1");
+        i = end + 1;
+      } else { raw += c; value += c; i++; }
+    }
+    return { raw, value };
+  };
+  while (i < text.length) {
+    if (/\s/.test(text[i])) { i++; continue; }
+    if (text[i] === "#") break;
+    REDIRECT_OPERATOR_AT.lastIndex = i;
+    const operator = REDIRECT_OPERATOR_AT.exec(text);
+    if (operator) {
+      i += operator[0].length;
+      while (i < text.length && /\s/.test(text[i])) i++;
+      const target = readWord();
+      const kind = operator[0].replace(/^\d+/, "");
+      if (target.raw && WRITING_OPERATORS.has(kind) && !(kind === ">&" && FD_DUPLICATE.test(target.value))) writes.push(target);
+    } else if (WORD_STOP.test(text[i])) i++;
+    else words.push(readWord());
+  }
+  return { words, writes };
+}
+
+const SHELL_KEYWORDS = new Set(["{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac"]);
+const REMOVES_OR_WRITES_EVERY_OPERAND = new Set(["rm", "unlink", "shred", "truncate", "touch", "mkdir", "rmdir", "tee", "mv", "ln"]);
+const COPIES_TO_LAST_OPERAND = new Set(["cp", "install", "rsync"]);
+const IN_PLACE_EDITORS = new Set(["sed", "perl"]);
+const IN_PLACE_FLAG = /^(?:-[a-zA-Z]*i|--in-place)/;
+const RUNS_ANOTHER_COMMAND = new Set(["eval", "source", ".", "xargs", "exec", "timeout", "nice", "ionice", "watch", "parallel", "busybox", "setsid", "stdbuf"]);
+const FIND_ACTION = /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/;
+const INTERPRETER_COMMAND = /^(?:python[\d.]*|node(?:js)?|ruby|perl|deno|bun|tsx|ts-node|php|sh|bash|zsh)$/;
+const INLINE_CODE_FLAG = /^-(?:[a-zA-Z]*[ceEp][a-zA-Z]*|-eval|-print)?$/;
+const SUBSTITUTION_OPENER = /\$\(|`|[<>]\(/g;
+const SUBSTITUTION_CLOSER = { "`": "`" };
+const UNRESOLVABLE_PATH = /[$`*?[{]|^~/;
+
+const STORE_ROOT_PATH = /(?:^|\/)(?:\.engram|\.claude\/engram)\/?$/;
+const isStoreRoot = (path) => STORE_ROOT_PATH.test(path) || path === globalStore();
+const expandHome = (value) => value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir());
+
+// Where a word points: the store by name, a resolved path, or nowhere the guard can tell.
+function locate(word, directory) {
+  const expanded = expandHome(word.value);
+  const named = mentionsStore(word.raw) || mentionsStore(word.value);
+  const resolvable = !UNRESOLVABLE_PATH.test(expanded) && (directory !== null || isAbsolute(expanded));
+  return { word, named, path: resolvable ? resolve(directory ?? "/", expanded) : null };
+}
+
+function targetReason({ word, named, path }) {
+  if (stashDirectory().test(word.value) || (path && stashDirectory().test(path))) return STASH_PATH_REASON;
+  if (path && isRecordPath(path)) return RECORD_REASON;
+  if (path === null || isStoreRoot(path)) return UNKNOWN_STORE_PATH_REASON;
+  return STORE_PATH_REASON;
+}
+
+function writeReason(words, state, storeMentioned) {
+  for (const word of words) {
+    const where = locate(word, state.directory);
+    if (where.named || (where.path !== null && isStorePath(where.path))) return targetReason(where);
+    if (where.path === null && storeMentioned) return UNKNOWN_STORE_PATH_REASON;
+  }
+  return null;
+}
+
+function copyDestinations(command, operands) {
+  const plain = [];
+  let targetDirectory = null;
+  for (let i = 0; i < operands.length; i++) {
+    const { value } = operands[i];
+    if (value === "-t" || value === "--target-directory") targetDirectory = operands[++i] ?? null;
+    else if (value.startsWith("--target-directory=")) targetDirectory = { raw: value.slice(19), value: value.slice(19) };
+    else if (!value.startsWith("-")) plain.push(operands[i]);
+  }
+  if (command === "install" && operands.some(({ value }) => /^-[a-zA-Z]*d/.test(value))) return plain;
+  return targetDirectory ? [targetDirectory] : plain.slice(-1);
+}
+
+function changeDirectory(command, operands, directory) {
+  if (command === "popd") return null;
+  const target = operands.find(({ value }) => value === "-" || !value.startsWith("-"));
+  if (!target) return homedir();
+  return target.value === "-" ? null : locate(target, directory).path;
+}
+
+function segmentReason(text, state, storeMentioned, { inSubstitution = false } = {}) {
+  const { words, writes } = parseSegment(text);
+  const redirected = writeReason(writes, state, storeMentioned);
+  if (redirected) return redirected;
+  let first = 0;
+  while (first < words.length && SHELL_KEYWORDS.has(words[first].value)) first++;
+  const values = words.slice(first).map((word) => word.value);
+  const at = commandWordIndex(values);
+  if (at >= values.length) return null;
+  const command = basename(values[at]);
+  const operands = words.slice(first + at + 1);
+  const operandsMinusOptions = operands.filter(({ value }) => !value.startsWith("-") || value.includes("="));
+  const inStoreDirectory = state.directory !== null && isStorePath(state.directory);
+  if (command === "cd" || command === "pushd" || command === "popd") {
+    if (!inSubstitution) state.directory = changeDirectory(command, operands, state.directory);
+    return null;
+  }
+  if (REMOVES_OR_WRITES_EVERY_OPERAND.has(command)) return writeReason(operandsMinusOptions, state, storeMentioned);
+  if (COPIES_TO_LAST_OPERAND.has(command)) return writeReason(copyDestinations(command, operands), state, storeMentioned);
+  if (command === "dd") {
+    const outputs = operands.filter(({ value }) => value.startsWith("of=")).map(({ raw, value }) => ({ raw: raw.replace(/^of=/, ""), value: value.slice(3) }));
+    return writeReason(outputs, state, storeMentioned);
+  }
+  if (IN_PLACE_EDITORS.has(command) && operands.some(({ value }) => IN_PLACE_FLAG.test(value))) return writeReason(operandsMinusOptions, state, storeMentioned);
+  if (RUNS_ANOTHER_COMMAND.has(command) || (command === "find" && operands.some(({ value }) => FIND_ACTION.test(value)))) {
+    return storeMentioned || inStoreDirectory ? UNKNOWN_STORE_PATH_REASON : null;
+  }
+  if (INTERPRETER_COMMAND.test(command)) {
+    const runsInlineCode = operands.some(({ value }) => INLINE_CODE_FLAG.test(value)) || text.includes("<<");
+    const mayWriteStore = mentionsStore(text) || inStoreDirectory
+      || (storeMentioned && (state.directory === null || runsInlineCode));
+    return mayWriteStore ? UNKNOWN_STORE_PATH_REASON : null;
+  }
+  return null;
+}
+
+function storePathWriteReason(cmd, storeMentioned, cwd) {
+  const state = { directory: resolve(cwd || process.cwd()) };
+  for (const segment of shellSegments(cmd)) {
+    const reason = segmentReason(segment, state, storeMentioned);
+    if (reason) return reason;
+    for (const opener of segment.matchAll(SUBSTITUTION_OPENER)) {
+      const innerStart = opener.index + opener[0].length;
+      const innerEnd = segment.indexOf(SUBSTITUTION_CLOSER[opener[0]] ?? ")", innerStart);
+      const inner = segmentReason(segment.slice(innerStart, innerEnd === -1 ? undefined : innerEnd), { ...state }, storeMentioned, { inSubstitution: true });
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+const stashDirectory = () => new RegExp("(?:\\.engram|\\.claude/engram|" + esc(globalStore()) + ")/stash" + PATH_END);
+const pathWriteReason = (target) => stashDirectory().test(target) ? STASH_PATH_REASON : STORE_PATH_REASON;
+
+function bashStoreWriteReason(cmd, { segmented = true, cwd } = {}) {
+  if (!cmd) return null;
+  cmd = withoutDataHeredocs(cmd);
+  const invoked = bashInvocationReason(cmd);
+  if (invoked) return invoked;
+  const storeMentioned = mentionsStore(cmd);
+  if (!segmented) {
+    return storeMentioned && (EXEC_STORE_WRITE.test(cmd) || SCRIPT_WRITE.test(cmd))
+      ? (stashDirectory().test(cmd) ? STASH_PATH_REASON : UNKNOWN_STORE_PATH_REASON) : null;
+  }
+  return storePathWriteReason(cmd, storeMentioned, cwd);
 }
 
 // A record is a top-level `*.md` in a store root; history/, stash/, PENDING and config.json are not.
@@ -285,22 +507,26 @@ function isCaptureSave(ev) {
   return false;
 }
 
-function isStoreWrite(ev) {
+function storeWriteReason(ev) {
   const { tool, ti } = toolCall(ev);
-  if (["Write", "Edit", "MultiEdit"].includes(tool)) return isStorePath(ti.file_path, ev.cwd);
-  if (["Bash", "exec_command"].includes(tool)) return bashWritesStore(ti.command || ti.cmd || "");
+  if (["Write", "Edit", "MultiEdit"].includes(tool)) {
+    return isStorePath(ti.file_path, ev.cwd) ? pathWriteReason(resolve(ev.cwd || process.cwd(), String(ti.file_path).replace(/^~(?=\/)/, homedir()))) : null;
+  }
+  if (["Bash", "exec_command"].includes(tool)) return bashStoreWriteReason(ti.command || ti.cmd || "", { cwd: ev.cwd });
   if (tool === "apply_patch") {
-    return String(ti.input || ti.patch || "").split("\n").some((line) => {
+    for (const line of String(ti.input || ti.patch || "").split("\n")) {
       const match = line.match(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/);
-      return match && isStorePath(resolve(ev.cwd || process.cwd(), match[1]));
-    });
+      const path = match && resolve(ev.cwd || process.cwd(), match[1]);
+      if (path && isStorePath(path)) return pathWriteReason(path);
+    }
+    return null;
   }
   if (tool === "exec") {
     const code = String(ti.code || ti.input || "");
-    return bashWritesStore(code) || execInvokesEngramWrite(code)
-      || /\*\*\* (?:Add File|Update File|Delete File|Move to): [^\n]*\.engram\//.test(code);
+    const patched = code.match(/\*\*\* (?:Add File|Update File|Delete File|Move to): [^\n]*\.engram\/[^\n]*/);
+    return bashStoreWriteReason(code, { segmented: false, cwd: ev.cwd }) ?? execInvocationReason(code) ?? (patched && pathWriteReason(patched[0]));
   }
-  return false;
+  return null;
 }
 
 const SAVE_SCRIPT_NAME = /(?:^|\/)save\.mjs$/;
@@ -373,13 +599,17 @@ function emit(decision, reason) {
 }
 
 try {
-  ({ commandWritesStore } = await import("../lib/commands/index.mjs"));
+  const registry = await import("../lib/commands/index.mjs");
+  ({ commandWritesStore } = registry);
   if (typeof commandWritesStore !== "function") throw new Error("command registry derives no write decision");
+  knownCommandNames = registry.COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);
+  const { importHandoffCommands } = await import("../lib/torch-forward.mjs");
+  handoffUnloadable = Boolean((await importHandoffCommands()).unloadable);
   const ev = readEvent();
   if (process.env.ENGRAM_CHAIN_RUN && (isCaptureSave(ev) || runsSaveScript(ev))) emit("deny", CHAIN_REASON);
   else if (!isCaptureSave(ev)) {
-    if (isRecordWrite(ev)) emit(DECISION, RECORD_REASON);
-    else if (isStoreWrite(ev)) emit(DECISION, REASON);
+    const reason = isRecordWrite(ev) ? RECORD_REASON : storeWriteReason(ev);
+    if (reason) emit(DECISION, reason);
   }
   // no output, exit 0 → defer to normal flow (allow).
 } catch {

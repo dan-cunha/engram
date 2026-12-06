@@ -1,7 +1,7 @@
 // chain driver. A loop with no context of its own: each generation is one
 // `claude -p "/goal ..."` run, the run dir is the only state, and the next
 // generation starts from the torch the last one wrote.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, linkSync, renameSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
 import { join, basename, dirname, resolve, relative, delimiter } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -12,15 +12,15 @@ import { execCwd } from "./run-cwd.mjs";
 import { driverEvent, appendDriverEvent } from "./driver-events.mjs";
 import {
   DRIVER_EVENTS_FILE, runKeyOf, createRunDir, writeRunJson, runJsonPath, createToolsDir, writeContract, readContract, driverLogPath, writeChildPid,
-  clearChildPid, writeDriverPid, clearDriverPid, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
+  clearChildPid, writeDriverPid, clearDriverPid, driverPidPath, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
   reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes,
 } from "./run-layout.mjs";
-import { ChainError, generationName, readChildPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
-import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext } from "./chain-torch.mjs";
+import { ChainError, generationName, readChildPid, readDriverPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
+import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext, isStalledTorch } from "./chain-torch.mjs";
 import { notify } from "./chain-notify.mjs";
 import { autofireSection } from "./autotorch.mjs";
-import { costSoFar } from "./chain-log.mjs";
-import { runState } from "./chain-runs.mjs";
+import { costSoFar, attemptsOf } from "./chain-log.mjs";
+import { runState, runLimits, DEFAULT_MAX_GENS, positiveInteger, positiveNumber } from "./chain-runs.mjs";
 import { HEADLESS_DENY_LIST, HEADLESS_NEVER_ASK, PARKED_HEADING, headlessWaitingActsLine, HEADLESS_NO_STASH_LINE } from "./wait-list.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -28,6 +28,8 @@ const HOOK_PATH = resolve(HERE, "..", "hooks", "chain-stop.mjs");
 const CUT_HOOK_PATH = resolve(HERE, "..", "hooks", "chain-cut.mjs");
 const CLI_PATH = join(HERE, "cli.mjs");
 
+export const STALL_STOP_GENS = 3;
+const CHECK_OUTPUT_STASH_CHARS = 2000;
 const GOAL_ARG_LIMIT = 4000;
 const TELL_NEXT_CHARS = 80;
 const RETRY_WAITS_MS = [30_000, 120_000, 480_000];
@@ -68,9 +70,17 @@ function torchFromSource(source, cwd) {
   return stash.body.trim();
 }
 
-export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
+export function setRunLimits(runDir, { maxGens = null, maxCost = null }) {
+  if (maxGens !== null && positiveInteger(maxGens) === null) throw new ChainError("--max-gens takes a positive whole number");
+  if (maxCost !== null && positiveNumber(maxCost) === null) throw new ChainError("--max-cost takes a positive number of dollars");
+  const run = readRun(runDir);
+  writeRunJson(runDir, { ...run, budgets: { ...run.budgets, ...(maxGens !== null && { max_gens: maxGens }), ...(maxCost !== null && { max_cost_usd: maxCost }) } });
+}
+
+export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, maxCost = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
   if (!goal || typeof goal !== "string") throw new ChainError('engram chain new: --goal "Done when: <condition>" is required');
   if (maxGens !== null && !(Number.isInteger(maxGens) && maxGens > 0)) throw new ChainError("engram chain new: --max-gens takes a positive whole number");
+  if (maxCost !== null && !(typeof maxCost === "number" && Number.isFinite(maxCost) && maxCost > 0)) throw new ChainError("engram chain new: --max-cost takes a positive number of dollars");
   const defaults = chainConfig(cwd);
   const body = torchBody ?? (torch ? torchFromSource(torch, cwd) : null);
   const runDir = createRunDir(cwd);
@@ -84,7 +94,8 @@ export function newRun({ goal, check, name, torch, torchBody, noMcp = false, max
     started: new Date().toISOString(),
     budgets: {
       gen_wall_clock_hours: defaults.gen_wall_clock_hours,
-      ...(maxGens ? { max_gens: maxGens } : {}),
+      max_gens: maxGens ?? DEFAULT_MAX_GENS,
+      ...(maxCost ? { max_cost_usd: maxCost } : {}),
     },
     origin_session: originSession,
   });
@@ -352,9 +363,21 @@ function runCheck(run) {
   return { code: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
-export function doneRecord(torch, n) {
+export function doneRecord(torch, n, checked = true) {
   if (!torch) return torch;
-  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, Done-when check passed; record only, nothing to resume`);
+  const verdict = checked ? "Done-when check passed" : "Done-when unchecked, declared done by the generation (no --check)";
+  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, ${verdict}; record only, nothing to resume`);
+}
+
+function generationsWithoutCost(runDir) {
+  return logIndexes(runDir).filter((n) => attemptsOf(runDir, n).some((a) => a.cost == null));
+}
+
+const checkFailurePath = (runDir) => join(runDir, "check-failure.json");
+const saveCheckFailure = (runDir, failure) => writeFileSync(checkFailurePath(runDir), JSON.stringify(failure));
+const clearCheckFailure = (runDir) => rmSync(checkFailurePath(runDir), { force: true });
+function loadCheckFailure(runDir) {
+  try { return JSON.parse(readFileSync(checkFailurePath(runDir), "utf8")); } catch { return null; }
 }
 
 export const pendingPath = (runDir) => join(runDir, "notes", "pending.md");
@@ -372,6 +395,77 @@ function stashFor(runDir, run, prefix, torch, kind, withPending = false) {
   const items = withPending ? pendingItems(runDir) : [];
   const body = items.length ? `${torch}\n\n## Pending (needs ${autofireSection(run.cwd).user_name})\n${items.join("\n")}` : torch;
   saveTorch(run.cwd, { name: slugify(title), title, body, run: runKeyOf(runDir), kind });
+}
+
+// A driver is `cli.mjs start <this run>` (detached, possibly under caffeinate) or a foreground `cli.mjs start`/`answer`, whose run dir is implicit.
+// ps cannot tell a dead pid from a missing ps binary, so an unreadable command counts as a driver only while the pid is still alive.
+function isChainDriverProcess(pid, runDir) {
+  let command;
+  try {
+    command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch { return processAlive(pid); }
+  const at = command.indexOf(CLI_PATH);
+  if (at < 0) return false;
+  const args = command.slice(at + CLI_PATH.length).trim();
+  if (/^answer\b/.test(args)) return true;
+  return /^start\b/.test(args) && (args.includes(runDir) || !/\s\//.test(args));
+}
+
+// A detached driver is recorded under its launcher's pid (caffeinate or itself) until it claims the run under its own.
+const ownDriverPids = () => [process.pid, process.ppid];
+
+function liveDriverPid(runDir) {
+  const pid = readDriverPid(runDir);
+  if (!pid || ownDriverPids().includes(pid) || !processAlive(pid) || !isChainDriverProcess(pid, runDir)) return null;
+  return pid;
+}
+
+const liveDriverRefusal = (runDir, pid, prog) =>
+  new ChainError(`${runDir} already has a live driver, pid ${pid}; nothing was changed. Stop it first: ${prog} stop ${runDir} (the driver exits after STOP), or kill ${pid}`);
+
+export function assertNoLiveDriver(runDir, prog = "engram chain") {
+  const pid = liveDriverPid(runDir);
+  if (pid) throw liveDriverRefusal(runDir, pid, prog);
+}
+
+export function claimDriver(runDir, prog = "engram chain") {
+  const lockPath = driverPidPath(runDir);
+  const claimFile = `${lockPath}.${process.pid}`;
+  writeFileSync(claimFile, `${process.pid}\n`);
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { linkSync(claimFile, lockPath); return; } catch (e) {
+        if (e.code !== "EEXIST") throw new ChainError(`cannot take the driver lock on ${runDir}: ${e.message}`);
+      }
+      const holder = readDriverPid(runDir);
+      if (ownDriverPids().includes(holder)) { writeDriverPid(runDir, process.pid); return; }
+      const live = liveDriverPid(runDir);
+      if (live) throw liveDriverRefusal(runDir, live, prog);
+      discardStaleLock(runDir, holder);
+    }
+    throw new ChainError(`could not take the driver lock on ${runDir}; another start is racing for it`);
+  } finally {
+    rmSync(claimFile, { force: true });
+  }
+}
+
+// Renaming the lock away is atomic where read-then-delete is not: a racer that linked a fresh lock between our read and our delete is caught by the pid check on what we renamed, and its lock is put back.
+export function discardStaleLock(runDir, staleHolder) {
+  const lockPath = driverPidPath(runDir);
+  const taken = `${lockPath}.stale.${process.pid}`;
+  try { renameSync(lockPath, taken); } catch { return; }
+  try {
+    const grabbed = Number(readFileSync(taken, "utf8").trim()) || null;
+    if (grabbed !== staleHolder) {
+      try { linkSync(taken, lockPath); } catch {}
+    }
+  } finally {
+    rmSync(taken, { force: true });
+  }
+}
+
+function releaseDriver(runDir) {
+  if (readDriverPid(runDir) === process.pid) clearDriverPid(runDir);
 }
 
 export async function runChain(runDir, opts = {}) {
@@ -400,10 +494,16 @@ export async function runChain(runDir, opts = {}) {
     return { outcome: "refused", reason };
   };
 
-  const problems = preflight(runDir, run, settings);
-  if (problems.length) return refuse(problems.join("; "));
-  writeDriverPid(runDir, process.pid);
   try {
+    claimDriver(runDir, prog);
+  } catch (e) {
+    if (!(e instanceof ChainError)) throw e;
+    log(`${prog} refused: ${e.message}`, new Date().toISOString());
+    return { outcome: "refused", reason: e.message };
+  }
+  try {
+    const problems = preflight(runDir, run, settings);
+    if (problems.length) return refuse(problems.join("; "));
     await reapOrphan(runDir, emit, sleep);
     if (gitDirty(execCwd(run))) emit("dirty-tree", { cwd: execCwd(run) });
 
@@ -412,11 +512,18 @@ export async function runChain(runDir, opts = {}) {
     if (blockTriage(runDir) === "triaged") return refuse(`gen-${newest.n}.torch.md is BLOCKED and unanswered; run ${prog} answer "<text>"`);
 
     let n = newest.n + 1;
-    let checkFailure = null;
+    const limits = runLimits(runDir, run);
+    const { maxGens, maxCost } = limits;
+    if (limits.recordedMaxGens === null) setRunLimits(runDir, { maxGens });
+    let checkFailure = loadCheckFailure(runDir);
+    let checkFailures = 0;
+    let stalledGens = 0;
 
     async function runOneGeneration() {
       for (let attempt = 0; ; attempt++) {
         if (isStopped(runDir)) return { kind: "stopped" };
+        const bound = boundReached();
+        if (bound) return { kind: "bound", bound };
         if (attempt > 0) {
           const leftovers = exclusivePids(settings.exclusive_processes);
           if (leftovers.length) emit("leftover-processes", { pids: leftovers });
@@ -468,14 +575,56 @@ export async function runChain(runDir, opts = {}) {
       }
     }
 
-    for (;;) {
-      if (settings.max_gens && n > settings.max_gens) {
-        stashFor(runDir, run, "chain capped", newestTorch(runDir)?.body);
-        tell(`${prog} capped: ${settings.max_gens} generations ran without DONE (${runDir})`);
-        emit("capped", { maxGens: settings.max_gens });
-        return { outcome: "capped", generations: n - 1 };
+    const costGapClause = () => {
+      if (maxCost === null) return "";
+      const gaps = generationsWithoutCost(runDir);
+      return gaps.length ? `; the $${maxCost} cost budget could not count generation${gaps.length > 1 ? "s" : ""} ${gaps.join(", ")}: cost unavailable` : "";
+    };
+
+    const reviewPending = () => {
+      if (existsSync(reviewPath(runDir, n - 1))) return true;
+      const stall = stallCounts(runDir, n);
+      return stall.sinceReview >= settings.stall_review_gens && stall.stalled === stall.sinceReview;
+    };
+
+    const boundReached = () => {
+      const raise = (flag, unit) => `raise it with ${prog} start ${runDir} ${flag} <${unit}>`;
+      if (n > maxGens) {
+        return { outcome: "capped", prefix: "chain capped", tellText: `${prog} capped: ${maxGens} generations ran without DONE`, raise: raise("--max-gens", "n"), event: ["capped", { maxGens }] };
       }
+      const spent = costSoFar(runDir);
+      if (maxCost !== null && spent >= maxCost) {
+        const reason = `budget reached, $${spent.toFixed(2)} spent of the $${maxCost} cost budget${costGapClause()}`;
+        return { outcome: "budget-reached", prefix: "chain budget reached", tellText: `${prog} stopped after generation ${n - 1}: ${reason}`, raise: raise("--max-cost", "usd"), event: ["budget-reached", { gen: n - 1, reason }] };
+      }
+      if (stalledGens >= STALL_STOP_GENS && !reviewPending()) {
+        const why = checkFailures > 0
+          ? `the Done-when check failed ${checkFailures} time${checkFailures > 1 ? "s" : ""} in a row, last exit ${checkFailure.code}; its output is in ${checkFailurePath(runDir)}`
+          : `stalled, ${stalledGens} generations in a row moved nothing`;
+        const reason = `${why}${costGapClause()}`;
+        return { outcome: "stalled", prefix: "chain stalled", tellText: `${prog} stopped after generation ${n - 1}: ${reason}`, event: ["stalled", { gen: n - 1, reason }] };
+      }
+      return null;
+    };
+
+    const stopForBound = (bound) => {
+      const body = newestTorch(runDir)?.body;
+      const stashed = body && checkFailure ? `${body}\n\n## Last check output (exit ${checkFailure.code})\n${checkFailure.output.trim().slice(-CHECK_OUTPUT_STASH_CHARS)}` : body;
+      stashFor(runDir, run, bound.prefix, stashed);
+      const gap = bound.outcome === "capped" ? costGapClause() : "";
+      tell(`${bound.tellText}${gap}${bound.raise ? `; ${bound.raise}` : ""} (${runDir})`);
+      emit(...bound.event);
+      return { outcome: bound.outcome, generations: n - 1 };
+    };
+
+    const stalledAfter = (body, gen) => {
+      if (!isStalledTorch(body)) return 0;
+      return blockedState(body) || existsSync(reviewPath(runDir, gen)) ? stalledGens : stalledGens + 1;
+    };
+
+    for (;;) {
       const seen = await runOneGeneration();
+      if (seen.kind === "bound") return stopForBound(seen.bound);
       if (seen.kind === "stopped") emit("stopped");
       const repeated = seen.kind === "torch" ? repeatedNext(runDir, n, seen.body) : null;
       if (repeated !== null) {
@@ -490,10 +639,11 @@ export async function runChain(runDir, opts = {}) {
       const handsOff = seen.kind === "torch" || (seen.kind === "blocked" && blockTriage(runDir, n + 1) === "untriaged");
       if (handsOff) {
         if (n % settings.notify_every_gens === 0) tell(`${prog}: generation ${n} handed off, $${costSoFar(runDir).toFixed(2)} spent`);
-        const stalled = stallCounts(runDir, n + 1).stalled;
-        if (stalled === settings.stall_notify_gens) tell(`${prog} stalled: no Done-when clause moved for ${stalled} generations (${runDir})`);
+        stalledGens = stalledAfter(seen.body, n);
         n += 1;
         checkFailure = null;
+        checkFailures = 0;
+        clearCheckFailure(runDir);
         continue;
       }
       if (seen.kind === "closed") {
@@ -512,21 +662,25 @@ export async function runChain(runDir, opts = {}) {
       if (seen.kind === "done") {
         const verdict = run.check ? runCheck(run) : { code: 0, output: "" };
         if (verdict.code === 0) {
-          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n), "chain-done", true);
-          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${pendingNote(pendingItems(runDir))}`);
+          clearCheckFailure(runDir);
+          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n, Boolean(run.check)), "chain-done", true);
+          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${run.check ? "" : ", Done-when unchecked"}${pendingNote(pendingItems(runDir))}`);
           emit("done", { gen: n, checked: Boolean(run.check) });
           return { outcome: "done", generations: n };
         }
         emit("check-failed", { gen: n, code: verdict.code });
         clearDone(runDir);
+        checkFailures += 1;
         checkFailure = verdict;
+        saveCheckFailure(runDir, checkFailure);
+        if (!existsSync(reviewPath(runDir, n))) stalledGens += 1;
         n += 1;
         continue;
       }
       return { outcome: seen.kind, generations: n };
     }
   } finally {
-    clearDriverPid(runDir);
+    releaseDriver(runDir);
   }
 }
 
@@ -549,11 +703,19 @@ export function launchDriver(runDir, run, cut, prog = "engram chain") {
   const env = { ...childEnv(runDir), CHAIN_PROG: prog };
   const caffeinate = findExecutable("caffeinate", env.PATH ?? "", run.cwd);
   const [command, args] = caffeinate ? [caffeinate, ["-d", ...driverArgs]] : [driverArgs[0], driverArgs.slice(1)];
-  const out = openSync(driverLogPath(runDir), "a");
-  const child = spawn(command, args, { cwd: run.cwd, env, detached: true, stdio: ["ignore", out, out] });
-  closeSync(out);
+  claimDriver(runDir, prog);
+  let child;
+  try {
+    const out = openSync(driverLogPath(runDir), "a");
+    child = spawn(command, args, { cwd: run.cwd, env, detached: true, stdio: ["ignore", out, out] });
+    closeSync(out);
+  } catch (e) {
+    releaseDriver(runDir);
+    throw e;
+  }
   child.unref();
   if (child.pid) writeDriverPid(runDir, child.pid);
+  else releaseDriver(runDir);
   return { pid: child.pid, caffeinate: Boolean(caffeinate) };
 }
 
@@ -564,7 +726,7 @@ export function forwardSignalsToChild(runDir) {
     process.on(signal, () => {
       liveChild?.kill("SIGTERM");
       clearChildPid(runDir);
-      clearDriverPid(runDir);
+      releaseDriver(runDir);
       process.exit(code);
     });
   }

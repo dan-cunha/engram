@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { driverLogPath } from "./run-layout.mjs";
 import { ChainError, resolveRun, readRun, chainConfig } from "./chain-core.mjs";
-import { preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun } from "./chain-supervisor.mjs";
+import { assertNoLiveDriver, preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun, setRunLimits } from "./chain-supervisor.mjs";
 import { CHAIN_FLAGS } from "./chain-flags.mjs";
-import { runSettings, runSummary, liveSnapshot, generationSummaries, listRuns, withRunScope } from "./chain-runs.mjs";
+import { runSettings, runLimits, runSummary, liveSnapshot, generationSummaries, listRuns, withRunScope } from "./chain-runs.mjs";
 
 const KNOWN_COMMAND_REFERENCE = new RegExp(`engram chain (?=(?:${Object.keys(CHAIN_FLAGS).join("|")})\\b)`, "g");
 
@@ -13,10 +13,28 @@ function positiveInt(name, v) {
   return n;
 }
 
+function limitValue(name, v, whole) {
+  const n = typeof v === "string" ? Number(v) : NaN;
+  if (!(Number.isFinite(n) && n > 0) || (whole && !Number.isInteger(n))) {
+    throw new ChainError(`--${name} must be a positive ${whole ? "whole number" : "number"} (got "${v}")`);
+  }
+  return n;
+}
+
+function limitFlags(flags) {
+  return {
+    maxGens: flags["max-gens"] === undefined ? null : limitValue("max-gens", flags["max-gens"], true),
+    maxCost: flags["max-cost"] === undefined ? null : limitValue("max-cost", flags["max-cost"], false),
+  };
+}
+
 const describeBase = (w) => (w.baseRef ? `${w.baseRef} ${w.base.slice(0, 7)}` : w.base);
 
 async function cmdStart(flags, pos, cwd, prog) {
   const runDir = resolveRun(pos[0], cwd);
+  assertNoLiveDriver(runDir, prog);
+  const limits = limitFlags(flags);
+  if (limits.maxGens !== null || limits.maxCost !== null) setRunLimits(runDir, limits);
   if (flags.worktree !== undefined) {
     if (flags.worktree === "" || pos.length > 1) throw new ChainError("--worktree takes its base ref only as --worktree=<ref>; a space-separated ref is not read");
     const run = readRun(runDir);
@@ -48,8 +66,9 @@ function cmdStatusJson(pos, cwd) {
     return 0;
   }
   const runDir = resolveRun(pos[0], cwd);
-  const { gen_wall_clock_hours, max_gens } = runSettings(readRun(runDir));
-  const limits = { gen_wall_clock_hours, max_gens: max_gens ?? null };
+  const run = readRun(runDir);
+  const { maxGens, maxCost } = runLimits(runDir, run);
+  const limits = { gen_wall_clock_hours: runSettings(run).gen_wall_clock_hours, max_gens: maxGens, ...(maxCost !== null && { max_cost_usd: maxCost }) };
   console.log(JSON.stringify(withRunScope([runDir], () => ({ summary: runSummary(runDir), limits, live: liveSnapshot(runDir), generations: generationSummaries(runDir) }))));
   return 0;
 }
@@ -61,7 +80,9 @@ function cmdStatus(flags, pos, cwd) {
   const summary = runSummary(runDir);
   const live = liveSnapshot(runDir);
   const torches = generationSummaries(runDir).filter((g) => g.torch).length;
-  const settings = runSettings(readRun(runDir));
+  const run = readRun(runDir);
+  const settings = runSettings(run);
+  const { maxGens, maxCost } = runLimits(runDir, run);
   const marks = Object.entries(summary.marks).filter(([, present]) => present).map(([name]) => name.toUpperCase());
   const driver = summary.driverPid ? ` · driver pid ${summary.driverPid} ${summary.driverAlive ? "alive" : "dead"}` : "";
   console.log([
@@ -71,7 +92,7 @@ function cmdStatus(flags, pos, cwd) {
     `cwd         ${summary.cwd}`,
     ...(summary.worktree ? [`worktree    ${summary.worktree.path} · ${summary.worktree.branch} · base ${describeBase(summary.worktree)}`] : []),
     `started     ${summary.started}`,
-    `limits      wall-clock ${settings.gen_wall_clock_hours}h · generations ${settings.max_gens ?? "uncapped"}`,
+    `limits      wall-clock ${settings.gen_wall_clock_hours}h · generations capped at ${maxGens}${maxCost === null ? "" : ` · cost budget $${maxCost} ($${summary.cost.toFixed(2)} spent)`}`,
     `generations ${summary.generations}${live ? ` (latest gen-${live.n}.jsonl)` : ""} · torches ${torches}`,
     `cost        $${summary.cost.toFixed(2)}`,
     ...(summary.closed ? [`closed      by ${summary.closed.by}${summary.closed.ts ? ` at ${summary.closed.ts}` : ""}: ${summary.closed.reason || "(no reason)"}`] : []),
@@ -99,6 +120,7 @@ function cmdClose(flags, pos, cwd) {
 
 async function cmdAnswer(pos, cwd, prog) {
   const runDir = resolveRun(undefined, cwd);
+  assertNoLiveDriver(runDir, prog);
   const torch = answerBlocked(runDir, pos.join(" ").trim());
   console.log(`answered gen-${torch}.torch.md; restarting ${runDir}`);
   return cmdStart({}, [runDir], cwd, prog);
@@ -111,7 +133,7 @@ export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = 
     if (bad.length) throw new ChainError(`${prog} ${sub}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}`);
     if (sub === "new") {
       const str = (v) => (typeof v === "string" ? v : undefined);
-      console.log(newRun({ goal: str(flags.goal), name: str(flags.name), check: str(flags.check), torch: str(flags.torch), noMcp: flags["no-mcp"] === true, maxGens: flags["max-gens"] === undefined ? null : Number(str(flags["max-gens"]) ?? NaN), cwd }));
+      console.log(newRun({ goal: str(flags.goal), name: str(flags.name), check: str(flags.check), torch: str(flags.torch), noMcp: flags["no-mcp"] === true, ...limitFlags(flags), cwd }));
       return 0;
     }
     if (sub === "start") return await cmdStart(flags, pos, cwd, prog);

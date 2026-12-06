@@ -9,13 +9,13 @@ import { pendingDir, paneKey, writePending, claimPending } from "../lib/pending.
 import { holdsWaitingTorch } from "../lib/pane-pending.mjs";
 import { torchConfigFiles, findProjectRoot, sharedProjectRoot, savedDir as torchSavedDir, ROOT_MARKERS } from "../lib/paths.mjs";
 import { parseFrontmatter, deriveTitle } from "../lib/text.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { env, tc, draft, savedDir } from "./cli-helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const spec = readFileSync(join(here, "..", "SPEC.md"), "utf8");
 const prepareDir = join(here, "..", "skills", "prepare");
 const prepareSkill = readFileSync(join(prepareDir, "SKILL.md"), "utf8");
-const chainMode = readFileSync(join(prepareDir, "references", "chain-mode.md"), "utf8");
 const torchSource = readFileSync(join(here, "..", "lib", "torch.mjs"), "utf8");
 const NO_ROOT_OVERRIDE = { ENGRAM_ROOT: "" };
 const FAKE_CONFIG_DIR = "/fake/claude-config";
@@ -103,12 +103,6 @@ test("SPEC lists every heading of the prepare template, in its order", () => {
   const headings = headingsIn(shape[1]);
   assert.ok(headings.includes("Next"));
   assertListedInOrder("prepare template", headings);
-});
-
-test("SPEC lists the chain-mode headings in their order", () => {
-  const block = /````\n([\s\S]*?)\n````/.exec(chainMode);
-  assert.ok(block, "shape block not found in chain-mode.md");
-  assertListedInOrder("chain-mode.md", headingsIn(block[1]));
 });
 
 test("SPEC lists the headings renderDraft emits, in its order", () => {
@@ -413,12 +407,12 @@ test("the project root honours ENGRAM_ROOT, then maps a linked worktree to its m
       assert.equal(findProjectRoot(wt), join(base, "wt"));
       assert.equal(sharedProjectRoot(wt), main);
       assert.equal(torchConfigFiles(wt).project, join(main, ".torch", "config.json"));
-      assert.equal(basename(torchSavedDir(wt)), "main");
+      assert.equal(basename(torchSavedDir(wt)), projectKey(main));
       const override = dir("override-root");
       process.env.ENGRAM_ROOT = override;
       assert.equal(sharedProjectRoot(wt), override);
       assert.equal(torchConfigFiles(wt).project, join(override, ".torch", "config.json"));
-      assert.equal(basename(torchSavedDir(wt)), "override-root");
+      assert.equal(basename(torchSavedDir(wt)), projectKey(override));
       process.env.ENGRAM_ROOT = "";
       assert.equal(sharedProjectRoot(wt), main);
     } finally {

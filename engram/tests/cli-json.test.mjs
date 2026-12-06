@@ -70,7 +70,7 @@ test("stash ls --json prints every stash of this repo with its body; --stash-dir
   assert.equal(local.json.length, 1);
   assert.deepEqual(
     { ...local.json[0], last_verified: "d" },
-    { abs: join(dir, "wip.md"), name: "wip", title: "work in progress", scope: "project", ttl: "30d", last_verified: "d", evidence: null, verified_against: null, supersedes: null, project: e.proj, run: "proj/20261012-100000", kind: "chain-blocked", body: "# wip\n\n## Next   step one" },
+    { abs: join(dir, "wip.md"), name: "wip", title: "work in progress", scope: "project", last_verified: "d", project: e.proj, run: "proj/20261012-100000", kind: "chain-blocked", body: "# wip\n\n## Next   step one" },
   );
   assert.deepEqual(engJson(e, ["stash", "ls", "--json", `--stash-dir=${join(e.base, "nowhere")}`]).json, []);
   const elsewhere = join(e.base, "other-store");

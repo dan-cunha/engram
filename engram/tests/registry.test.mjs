@@ -56,10 +56,10 @@ test("BOOL_FLAGS is the union of boolean flags plus help, and no flag is boolean
 
 test("flag allowlists derive from the declarations", () => {
   assert.deepEqual(CMD_FLAGS.stash.slice(0, 3), ["yes", "title", "name"]);
-  assert.deepEqual(CMD_FLAGS.chain, ["goal", "name", "check", "torch", "no-mcp", "max-gens", "detach", "cut", "worktree", "json", "reason"]);
+  assert.deepEqual(CMD_FLAGS.chain, ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost", "detach", "cut", "worktree", "json", "reason"]);
   assert.deepEqual(SUBCOMMAND_FLAGS.chain, {
-    new: ["goal", "name", "check", "torch", "no-mcp", "max-gens"],
-    start: ["detach", "cut", "worktree"],
+    new: ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost"],
+    start: ["detach", "cut", "worktree", "max-gens", "max-cost"],
     status: ["json"], stop: [], answer: [], close: ["reason"],
   });
 });
@@ -115,7 +115,6 @@ const GUARD_TABLE = [
   ["engram stash rename a b", null, null],
   ["engram stash prune", "ask", "ask"],
   ["engram stash prune --blocked", "ask", "ask"],
-  ["engram stash import-legacy", "ask", "ask"],
   ["engram chain status", null, null],
   ["torch resume my-slug", "ask", "ask"],
   ["torch resume", null, null],
@@ -124,7 +123,6 @@ const GUARD_TABLE = [
   ["torch stash ls --all --json", null, null],
   ["torch stash rename a b", null, null],
   ["torch stash prune --apply", "ask", "ask"],
-  ["torch stash import-legacy", "ask", "ask"],
   ["torch --draft", null, null],
   ["torch pend --auto", null, null],
   ["echo hi | torch stash --yes x", "ask", "ask"],
@@ -192,7 +190,7 @@ test("guard verdicts derived from the registry match the pinned table on both to
 test("the registry decides which invocations write the store, subcommands included", () => {
   const writes = (line) => commandWritesStore(line.split(" "));
   for (const line of [
-    "resume my-slug", "resume --json --stash-dir=/x my-slug", "stash", "stash --json --yes body", "stash push", "stash prune", "stash import-legacy",
+    "resume my-slug", "resume --json --stash-dir=/x my-slug", "stash", "stash --json --yes body", "stash push", "stash prune",
   ]) assert.equal(writes(line), true, line);
   for (const line of [
     "state --json", "config prepare --json", "autotorch-state --json k", "autotorch-root --json", "fit --json --max=9",

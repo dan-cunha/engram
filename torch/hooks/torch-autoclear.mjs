@@ -29,7 +29,7 @@ export function promptIsEmpty(scrollback) {
 
 export function shouldFire({ env, input }) {
   if (env.ENGRAM_CHAIN_RUN) return null;
-  const found = peekPending({ env });
+  const found = peekPending({ env, cwd: input?.cwd });
   if (!found || found.rec.auto !== true || pendingFired(found.path, found.rec)) return null;
   const pane = findPane(env);
   if (!pane) return null;
@@ -37,9 +37,9 @@ export function shouldFire({ env, input }) {
   return { ...found, pane, taskIds, held: idsMeanOpen(taskIds) };
 }
 
-export function owedNotice({ env }) {
+export function owedNotice({ env, input }) {
   if (env.ENGRAM_CHAIN_RUN) return null;
-  const found = peekPending({ env });
+  const found = peekPending({ env, cwd: input?.cwd });
   if (!found || found.rec.auto !== true || !pendingFired(found.path, found.rec) || !pendingNoticeOwed(found.path, found.rec)) return null;
   const pane = findPane(env);
   return pane ? { ...found, pane } : null;
@@ -47,8 +47,8 @@ export function owedNotice({ env }) {
 
 const spawnWorker = (mode, job) => spawn(process.execPath, [process.argv[1], mode, JSON.stringify(job)], { detached: true, stdio: "ignore", env: process.env });
 
-function resendSkippedNotice() {
-  const owed = owedNotice({ env: process.env });
+function resendSkippedNotice(input) {
+  const owed = owedNotice({ env: process.env, input });
   if (!owed) return;
   if (!claimPendingNotice(owed.path, owed.rec, { staleMs: notifyTimeoutMs() + NOTIFY_CLAIM_SLACK_MS })) return;
   const rec = { ts: owed.rec.ts };
@@ -60,7 +60,7 @@ function hook() {
   let input = {};
   try { input = JSON.parse(readFileSync(0, "utf8")); } catch {}
   const fire = shouldFire({ env: process.env, input });
-  if (!fire) return resendSkippedNotice();
+  if (!fire) return resendSkippedNotice(input);
   const rec = { ts: fire.rec.ts };
   if (fire.held) {
     if (pendingNoticed(fire.path, fire.rec)) return;

@@ -3,8 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawnSync, execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { world, done, startRun, result, say, call, promptOf, chain, BIN } from "./chain-helpers.mjs";
+
+const CLI_PATH = fileURLToPath(new URL("../lib/cli.mjs", import.meta.url));
 
 test("CLI: new, status (last 20 assistant lines, cost, generation count), and stop", () => {
   const w = world();
@@ -23,6 +26,23 @@ test("CLI: new, status (last 20 assistant lines, cost, generation count), and st
   assert.doesNotMatch(status, /line 10\n/);
   assert.match(chain(w, ["stop"]), /STOP written; no live generation/);
   assert.ok(existsSync(join(runDir, "STOP")));
+  done(w);
+});
+
+test("CLI: start --max-gens and --max-cost record a new cap and budget on the run before the driver starts, and bad values are usage errors", () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_gens: 1 } });
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  for (const bad of [["--max-gens", "0"], ["--max-gens", "2.5"], ["--max-gens", "many"], ["--max-gens"], ["--max-cost", "0"], ["--max-cost", "free"], ["--max-cost"]]) {
+    assert.throws(() => chain(w, ["start", runDir, ...bad]), /--max-(gens|cost) must be a positive/);
+  }
+  assert.equal(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets.max_gens, 1);
+  chain(w, ["start", runDir, "--max-gens", "5", "--max-cost", "2.5"]);
+  const budgets = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets;
+  assert.equal(budgets.max_gens, 5);
+  assert.equal(budgets.max_cost_usd, 2.5);
+  const status = chain(w, ["status", runDir]);
+  assert.match(status, /generations capped at 5 · cost budget \$2\.5 \(\$0\.10 spent\)/);
   done(w);
 });
 
@@ -82,6 +102,25 @@ test("CLI: answer appends under BLOCKED and resumes the loop in the foreground",
   done(w);
 });
 
+test("CLI: answer on a run whose driver is alive is refused before it touches the torch, the answer file or the pending list", () => {
+  const w = world();
+  const runDir = startRun(w);
+  const blocked = "# g\n\n## Next   BLOCKED: which branch?\n## Where  /proj\n";
+  writeFileSync(join(runDir, "gen-1.torch.md"), blocked);
+  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", CLI_PATH, "start", runDir], { stdio: "ignore" });
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+    const r = spawnSync(BIN, ["answer", "use", "main"], { cwd: w.proj, env: process.env, encoding: "utf8" });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`live driver, pid ${first.pid}`));
+    assert.equal(readFileSync(join(runDir, "gen-1.torch.md"), "utf8"), blocked);
+    assert.equal(existsSync(join(runDir, "ANSWER")), false);
+  } finally {
+    first.kill();
+  }
+  done(w);
+});
+
 test("CLI: chain treats JavaScript prototype property names as unknown subcommands, never as an answer", () => {
   const w = world();
   const runDir = startRun(w);
@@ -119,5 +158,27 @@ test("CLI: run as chain, help and errors name chain, not engram chain", () => {
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /^chain new: unknown flag --bogus/);
   assert.doesNotMatch(bad.stderr, /engram chain/);
+  done(w);
+});
+
+test("CLI: start and start --detach on a run whose driver is alive are refused naming its pid, and change nothing", () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_gens: 1 } });
+  call(w, 1, { sh: `touch '${join(runDir, "DONE")}'` });
+  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", CLI_PATH, "start", runDir], { stdio: "ignore" });
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+    for (const extra of [[], ["--detach"]]) {
+      const r = spawnSync(BIN, ["start", runDir, "--max-gens", "9", ...extra], { cwd: w.proj, env: process.env, encoding: "utf8" });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, new RegExp(`live driver, pid ${first.pid}.*stop`));
+    }
+    assert.equal(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).budgets.max_gens, 1);
+    assert.equal(readFileSync(join(runDir, "driver.pid"), "utf8").trim(), String(first.pid));
+    assert.equal(existsSync(join(runDir, "driver.log")), false);
+    assert.equal(existsSync(join(w.fake, "count")), false);
+  } finally {
+    first.kill();
+  }
   done(w);
 });

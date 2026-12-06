@@ -305,11 +305,22 @@ test("old wsh without sendinput: nothing, file untouched", () => {
   assert.equal(existsSync(`${p}.fired`), false);
 });
 
-test("cwd differs from the pended cwd: still fires, the pane is the identity", async () => {
+test("a Stop in another project than the pended one: nothing, its claim would be refused", () => {
+  const s = scaffold();
+  const other = join(s.base, "other");
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const p = pend(s);
+  runHook(s, p, {}, { cwd: other });
+  assert.equal(existsSync(`${p}.fired`), false);
+  assert.deepEqual(calls(s), []);
+});
+
+test("a Stop in a folder inside the pended project still fires", async () => {
   const s = scaffold();
   const p = pend(s);
-  const e = envFor(s, { FAKE_WSH_PENDING: p });
-  spawnSync("node", [HOOK], { input: JSON.stringify({ cwd: s.base }), env: e, encoding: "utf8", cwd: s.base });
+  const sub = join(s.proj, "src");
+  mkdirSync(sub);
+  runHook(s, p, {}, { cwd: sub });
   assert.equal(await waitFor(() => calls(s).length === 4), true, calls(s).join("|"));
 });
 

@@ -5,11 +5,11 @@
 import { readFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { paneKey, PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
-import { statePath, readState, writeState, isNestedSession } from "../lib/autotorch-state.mjs";
-import { endRunSilently, autofireConfig, cleanText } from "../lib/autotorch.mjs";
+import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession } from "../lib/autotorch-state.mjs";
+import { endRunSilently, autofireConfig } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf, armPatterns } from "./autofire-patterns.mjs";
-import { armedContext, DEFAULT_USER_NAME } from "../lib/autofire-vocabulary.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 
 const ARMED_MESSAGE = "auto-torch armed";
 const GO = /^\s*go\s*$/i;
@@ -36,7 +36,7 @@ function decideHuman({ text, sessionId, state, patterns: { arm, off } }) {
   if (state.pended) return { state: null, message: null, ended: null };
   if (arm.test(text)) {
     const fresh = state.armed ? settled : { ...settled, armed: true, count: 0, lastNext: null, handoff: false, run: null, gen: 1, parked: [] };
-    return { state: fresh, message: ARMED_MESSAGE, ended: null };
+    return { state: { ...fresh, policySession: sessionId ?? null }, message: ARMED_MESSAGE, ended: null };
   }
   if (!state.armed) return { state: state.handoffPrompt || state.handoff ? settled : null, message: null, ended: null };
   return { state: settled, message: null, ended: null };
@@ -50,15 +50,19 @@ function main() {
     const cfg = autofireConfig(input.cwd || process.cwd());
     if (autofireDisabled(env, cfg)) return;
     const path = statePath(env, input.session_id);
+    const recorded = readState(path);
     const { state, message, ended } = decideArm({
       prompt: input.prompt,
       sessionId: input.session_id,
-      state: readState(path),
+      state: recorded,
       cfg,
     });
-    if (state) writeState(path, state);
+    if (state && !stateMatchesFile(path, state)) {
+      writeState(path, state);
+      pruneStaleState(path);
+    }
     if (ended) { try { endRunSilently(ended, "disarmed"); } catch {} }
-    if (message) console.log(JSON.stringify({ systemMessage: message, ...(message === ARMED_MESSAGE && { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: armedContext(cleanText(cfg.user_name, DEFAULT_USER_NAME)) } }) }));
+    if (message) console.log(JSON.stringify({ systemMessage: message, ...(message === ARMED_MESSAGE && { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: armedContext(policyOf(cfg)) } }) }));
   } catch {}
 }
 

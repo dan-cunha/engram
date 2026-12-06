@@ -47,7 +47,7 @@ test("status --json <run>: summary, live and generations carry the dashboard's f
   assert.deepEqual(Object.keys(body), ["summary", "limits", "live", "generations"]);
   assert.deepEqual(shape(body.summary), SUMMARY_SHAPE);
   assert.deepEqual(shape(body.live), LIVE_SHAPE);
-  assert.deepEqual(body.limits, { gen_wall_clock_hours: 3, max_gens: null });
+  assert.deepEqual(body.limits, { gen_wall_clock_hours: 3, max_gens: 10 });
   assert.deepEqual(body.generations.map(shape), [OPENER_GENERATION_SHAPE, FOLLOWING_GENERATION_SHAPE]);
   assert.equal(body.summary.dir, runDir);
   assert.equal(body.summary.check, "true");
@@ -93,6 +93,18 @@ test("status --json: limits carry max_gens and a run's own wall-clock budget", (
   const w = world();
   const runDir = startRun(w, { budgets: { gen_wall_clock_hours: 1, max_gens: 4 } });
   assert.deepEqual(JSON.parse(run(BIN, w, ["status", "--json", runDir]).stdout).limits, { gen_wall_clock_hours: 1, max_gens: 4 });
+  done(w);
+});
+
+test("status --json: limits show the cap the driver will apply, including one it will add to a run with no recorded cap, and the cost budget when set", () => {
+  const w = world();
+  const runDir = startRun(w, { budgets: { max_cost_usd: 7.5 } });
+  const recorded = JSON.parse(run(BIN, w, ["status", "--json", runDir]).stdout).limits;
+  assert.deepEqual(recorded, { gen_wall_clock_hours: 3, max_gens: 10, max_cost_usd: 7.5 });
+  const legacy = startRun(w, { budgets: { max_gens: null } });
+  writeFileSync(join(legacy, "gen-4.torch.md"), "# g\n\n## Next   go\n");
+  assert.equal(JSON.parse(run(BIN, w, ["status", "--json", legacy]).stdout).limits.max_gens, 14);
+  assert.match(run(BIN, w, ["status", legacy]).stdout, /generations capped at 14/);
   done(w);
 });
 

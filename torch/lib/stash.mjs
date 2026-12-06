@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync, rmSync, renameSync, statSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join, dirname, basename } from "node:path";
-import { globalStoreDir, projectStoreDir, savedDir, savedDirOf, savedRoot, retiredDir, retiredDirOf, sharedProjectRoot } from "./paths.mjs";
+import { join, basename } from "node:path";
+import { savedDir, savedRoot, retiredDir, sharedProjectRoot } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
 import { trackerSettled } from "./tracker.mjs";
 
@@ -20,11 +20,7 @@ export function parseStash(abs) {
   return {
     abs, name, title: fm.title || name,
     scope: fm.scope || "project",
-    ttl: fm.ttl || "30d",
     last_verified: fm.last_verified || null,
-    evidence: fm.evidence || null,
-    verified_against: fm.verified_against || null,
-    supersedes: fm.supersedes || null,
     project: fm.project || null,
     run: fm.run || null,
     kind: fm.kind || null,
@@ -63,7 +59,7 @@ function readStashProject(abs) {
   try { return parseStash(abs).project; } catch { return null; }
 }
 
-export function writeStash(cwd, { name, title, body, scope = "project", ttl = "30d", last_verified, run, kind, dir = stashDir(cwd), project = sharedProjectRoot(cwd) } = {}) {
+export function writeStash(cwd, { name, title, body, scope = "project", last_verified, run, kind, dir = stashDir(cwd), project = sharedProjectRoot(cwd) } = {}) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const lv = last_verified || new Date().toISOString().slice(0, 10);
   let savedName = name;
@@ -75,7 +71,7 @@ export function writeStash(cwd, { name, title, body, scope = "project", ttl = "3
       abs = join(dir, `${savedName}.md`);
     }
   }
-  const fm = [`title: ${title}`, `name: ${savedName}`, `scope: ${scope}`, `last_verified: ${lv}`, `ttl: ${ttl}`];
+  const fm = [`title: ${title}`, `name: ${savedName}`, `scope: ${scope}`, `last_verified: ${lv}`, "ttl: 30d"];
   if (project) fm.push(`project: ${project}`);
   if (run) fm.push(`run: ${run}`);
   if (kind) fm.push(`kind: ${kind}`);
@@ -154,7 +150,7 @@ export function pruneBlockedStashes(cwd, { apply = false, dir = stashDir(cwd), r
 export function renameStash(cwd, slug, title, dir = stashDir(cwd), { exact = false } = {}) {
   const s = resolveStash(listStashes(cwd, dir), slug, exact);
   if (!s) return null;
-  writeStash(cwd, { name: s.name, title, body: s.body, scope: s.scope, ttl: s.ttl, last_verified: s.last_verified, run: s.run, kind: s.kind, dir, project: s.project });
+  writeStash(cwd, { name: s.name, title, body: s.body, scope: s.scope, last_verified: s.last_verified, run: s.run, kind: s.kind, dir, project: s.project });
   return { name: s.name, title };
 }
 
@@ -171,52 +167,8 @@ export function listAllStashes() {
     return files.flatMap((f) => {
       try {
         const s = parseStash(join(dir, f));
-        return [{ abs: s.abs, name: s.name, title: s.title, store: dir, last_verified: s.last_verified, ttl: s.ttl, project: s.project, ...(s.run ? { run: s.run } : {}) }];
+        return [{ abs: s.abs, name: s.name, title: s.title, store: dir, last_verified: s.last_verified, project: s.project, ...(s.run ? { run: s.run } : {}) }];
       } catch { return []; }
     });
   });
-}
-
-function readLegacyIndex() {
-  const p = join(globalStoreDir(), "stash-index.json");
-  if (!existsSync(p)) return {};
-  try {
-    const idx = JSON.parse(readFileSync(p, "utf8"));
-    return idx !== null && typeof idx === "object" && !Array.isArray(idx) ? idx : {};
-  } catch { return {}; }
-}
-
-function withProjectLine(raw, root) {
-  const frontmatter = raw.match(/^---(\r?\n)(?:([\s\S]*?)\r?\n)?---\r?\n/);
-  if (!frontmatter) return `---\nproject: ${root}\n---\n${raw}`;
-  const [whole, eol, block = ""] = frontmatter;
-  if (/^project:/m.test(block)) return raw;
-  const lines = block ? `${block}${eol}` : "";
-  return `---${eol}${lines}project: ${root}${eol}---${eol}${raw.slice(whole.length)}`;
-}
-
-function copyForward(fromDir, toDir, project, bucket) {
-  if (!existsSync(fromDir)) return;
-  for (const f of readdirSync(fromDir).filter((x) => x.endsWith(".md")).sort()) {
-    const from = join(fromDir, f);
-    const content = withProjectLine(readFileSync(from, "utf8"), project);
-    const to = join(toDir, f);
-    const row = { name: f.replace(/\.md$/, ""), from, to, project };
-    if (existsSync(to)) { (readFileSync(to, "utf8") === content ? bucket.skipped : bucket.clashes).push(row); continue; }
-    mkdirSync(toDir, { recursive: true });
-    writeFileSync(to, content);
-    bucket.copied.push(row);
-  }
-}
-
-export function importLegacyStashes(cwd) {
-  const dirs = new Set([join(projectStoreDir(cwd), "stash")]);
-  for (const [abs, meta] of Object.entries(readLegacyIndex())) dirs.add(meta?.store || dirname(abs));
-  const result = { copied: [], skipped: [], clashes: [], retired: { copied: [], skipped: [], clashes: [] } };
-  for (const dir of dirs) {
-    const project = dirname(dirname(dir));
-    copyForward(dir, savedDirOf(project), project, result);
-    copyForward(join(dirname(dir), "stash-retired"), retiredDirOf(project), project, result.retired);
-  }
-  return result;
 }
