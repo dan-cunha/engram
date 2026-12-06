@@ -7,6 +7,7 @@ import { ensureIndexLines, hasIndexEntry, removeIndexEntry, setIndexEntry, summa
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const RESERVED_SLUGS = new Set(["index", "pending"]);
+const MAX_SUMMARY_CHARS = 200;
 
 function fail(message) {
   process.stderr.write(`engram save: ${message}\n`);
@@ -19,7 +20,6 @@ const { values } = (() => {
       options: {
         scope: { type: "string" },
         name: { type: "string" },
-        type: { type: "string" },
         replace: { type: "boolean" },
         remove: { type: "boolean" },
       },
@@ -34,8 +34,6 @@ if (values.scope !== "global" && values.scope !== "project") fail("--scope must 
 if (!values.name || !SLUG.test(values.name) || values.name.includes("..") || RESERVED_SLUGS.has(values.name.toLowerCase())) {
   fail("--name must be a slug of letters, digits, '.', '_' or '-' (no path separators; not INDEX or PENDING)");
 }
-
-if (values.type !== undefined && !/^[\w-]+$/.test(values.type)) fail("--type must be a single word");
 
 const storeDir = values.scope === "global" ? globalStoreDir() : projectStoreDir(process.cwd());
 const recordPath = join(storeDir, `${values.name}.md`);
@@ -58,6 +56,11 @@ if (exists && !values.replace) fail(`${recordPath} already exists; pass --replac
 const body = readFileSync(0, "utf8").trim();
 if (!body) fail("record body is empty; pipe it on stdin (first line is the one-line summary)");
 
+const summary = summaryOf(body);
+if (summary.length > MAX_SUMMARY_CHARS) {
+  fail(`summary is ${summary.length} characters; the limit is ${MAX_SUMMARY_CHARS}. Shorten the first line of the body.`);
+}
+
 function gitignoreProjectStore(storeDir) {
   const repoRoot = dirname(storeDir);
   if (!existsSync(join(repoRoot, ".git"))) return;
@@ -68,10 +71,10 @@ function gitignoreProjectStore(storeDir) {
 }
 
 const createsProjectStore = values.scope === "project" && !existsSync(storeDir);
-const frontmatter = ["---", `name: ${values.name}`, ...(values.type ? [`type: ${values.type}`] : []), "---"];
+const frontmatter = ["---", `name: ${values.name}`, "---"];
 ensureIndexLines(storeDir);
 mkdirSync(storeDir, { recursive: true });
 if (createsProjectStore) gitignoreProjectStore(storeDir);
 writeFileSync(recordPath, `${frontmatter.join("\n")}\n${body}\n`);
-setIndexEntry(storeDir, values.name, summaryOf(body));
+setIndexEntry(storeDir, values.name, summary);
 console.log(`${exists ? "replaced" : "wrote"} ${recordPath} and its INDEX.md line`);

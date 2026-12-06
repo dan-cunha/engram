@@ -30,16 +30,16 @@ function save(s, args, stdin = "") {
 
 const read = (path) => readFileSync(path, "utf8");
 
-test("writes the record with name and type only, creates the store, and indexes it", withScaffold((s) => {
-  const r = save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "Dev server is on 5173.\nStarted by `npm run dev`.\n");
+test("writes the record with its name only, creates the store, and indexes it", withScaffold((s) => {
+  const r = save(s, ["--scope", "project", "--name", "port"], "Dev server is on 5173.\nStarted by `npm run dev`.\n");
   assert.equal(r.status, 0, r.err);
   assert.match(r.out, /wrote .*port\.md/);
-  assert.equal(read(join(s.projectStore, "port.md")), "---\nname: port\ntype: ref\n---\nDev server is on 5173.\nStarted by `npm run dev`.\n");
+  assert.equal(read(join(s.projectStore, "port.md")), "---\nname: port\n---\nDev server is on 5173.\nStarted by `npm run dev`.\n");
   assert.equal(read(join(s.projectStore, "INDEX.md")), "- [port] Dev server is on 5173.\n");
 }));
 
 test("global scope writes under CLAUDE_CONFIG_DIR/engram", withScaffold((s) => {
-  assert.equal(save(s, ["--scope", "global", "--name", "tabs", "--type", "pref"], "Sam uses tabs.").status, 0);
+  assert.equal(save(s, ["--scope", "global", "--name", "tabs"], "Sam uses tabs.").status, 0);
   assert.equal(read(join(s.globalStore, "INDEX.md")), "- [tabs] Sam uses tabs.\n");
 }));
 
@@ -52,12 +52,12 @@ test("an index is generated first when the store has records but no INDEX.md, th
 }));
 
 test("refuses to overwrite without --replace; --replace rewrites the file and its index line", withScaffold((s) => {
-  save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "Old summary.");
-  const refused = save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "New summary.");
+  save(s, ["--scope", "project", "--name", "port"], "Old summary.");
+  const refused = save(s, ["--scope", "project", "--name", "port"], "New summary.");
   assert.notEqual(refused.status, 0);
   assert.match(refused.err, /already exists.*--replace/);
   assert.match(read(join(s.projectStore, "port.md")), /Old summary\./);
-  const replaced = save(s, ["--scope", "project", "--name", "port", "--type", "ref", "--replace"], "New summary.");
+  const replaced = save(s, ["--scope", "project", "--name", "port", "--replace"], "New summary.");
   assert.equal(replaced.status, 0);
   assert.match(replaced.out, /replaced/);
   assert.equal(read(join(s.projectStore, "INDEX.md")), "- [port] New summary.\n");
@@ -73,15 +73,24 @@ test("--remove deletes the record and its index line, and fails for an unknown r
   assert.notEqual(save(s, ["--remove", "--scope", "project", "--name", "nope"]).status, 0);
 }));
 
-test("rejects bad slugs, scopes, types and empty bodies without writing", withScaffold((s) => {
+test("rejects bad slugs, scopes and empty bodies without writing", withScaffold((s) => {
   for (const name of ["../evil", "a/b", "a\\b", "..", ".hidden", "INDEX", "pending", "a b", ""]) {
     assert.notEqual(save(s, ["--scope", "project", "--name", name], "x").status, 0, name);
   }
   assert.notEqual(save(s, ["--scope", "team", "--name", "ok"], "x").status, 0);
-  assert.notEqual(save(s, ["--scope", "project", "--name", "ok", "--type", "a\nb"], "x").status, 0);
+  assert.notEqual(save(s, ["--scope", "project", "--name", "ok", "--type", "ref"], "x").status, 0);
   assert.notEqual(save(s, ["--scope", "project", "--name", "ok"], "  \n").status, 0);
   assert.notEqual(save(s, ["--scope", "project"], "x").status, 0);
   assert.ok(!existsSync(s.projectStore));
+}));
+
+test("a summary over 200 characters is refused with its length and nothing is written; 200 is accepted", withScaffold((s) => {
+  const tooLong = save(s, ["--scope", "project", "--name", "long"], `${"a".repeat(201)}\nbody`);
+  assert.notEqual(tooLong.status, 0);
+  assert.match(tooLong.err, /200/);
+  assert.match(tooLong.err, /201/);
+  assert.ok(!existsSync(s.projectStore));
+  assert.equal(save(s, ["--scope", "project", "--name", "fits"], `${"a".repeat(200)}\nbody`).status, 0);
 }));
 
 test("a CRLF index survives a save", withScaffold((s) => {
