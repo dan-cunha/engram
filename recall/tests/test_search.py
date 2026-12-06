@@ -18,6 +18,9 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import make_fixtures as mf
+
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = PLUGIN_ROOT / "bin" / "recall-search"
 FIXTURE_CONFIG_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -335,36 +338,53 @@ class TestToolInputAndSubagentSearch(unittest.TestCase):
         self.assertEqual(ids, {D1_ID})
         self.assertEqual(search("zebratfplan", "nosuchterm"), [])
 
+    def test_nested_subagent_transcript_matches(self):
+        ids = {r["session_id"] for r in search("nestedokapi")}
+        self.assertEqual(ids, {D1_ID})
+
+    def test_recall_search_command_is_not_a_hit(self):
+        self.assertEqual(search("sentinelrecallterm"), [])
+
+    def test_multi_word_keyword_spans_whitespace_runs_in_tool_input(self):
+        ids = {r["session_id"] for r in search("deploy --target gnuspacing")}
+        self.assertEqual(ids, {D1_ID})
+
 
 class TestTimeWindow(unittest.TestCase):
-    def _config_with_sessions(self) -> Path:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import make_fixtures as mf
-
-        def iso(delta: timedelta) -> str:
-            return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
-
+    def _config_with_sessions(self, **sessions: tuple) -> Path:
+        """Each session is (started_ago, ended_ago); both are timedeltas."""
         root = Path(tempfile.mkdtemp(prefix="recall-test-config-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        projects = root / "projects" / "p"
-        long_running = [
-            mf.user(iso(timedelta(days=10)), "long running"),
-            mf.assistant(iso(timedelta(days=10)), "ok"),
-            mf.user(iso(timedelta(hours=1)), "still going"),
-            mf.assistant(iso(timedelta(hours=1)), "ok"),
-        ]
-        stale = [
-            mf.user(iso(timedelta(days=10)), "stale"),
-            mf.assistant(iso(timedelta(days=10)), "ok"),
-        ]
-        mf._write(projects / "long-running.jsonl", long_running)
-        mf._write(projects / "stale.jsonl", stale)
+        for name, (started_ago, ended_ago) in sessions.items():
+            mf._write(root / "projects" / "p" / f"{name}.jsonl", [
+                mf.user(self._iso(started_ago), name),
+                mf.assistant(self._iso(started_ago), "ok"),
+                mf.user(self._iso(ended_ago), name),
+                mf.assistant(self._iso(ended_ago), "ok"),
+            ])
         return root
 
+    @staticmethod
+    def _iso(delta: timedelta) -> str:
+        return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
     def test_since_keeps_session_started_before_cutoff_but_active_after(self):
-        config = self._config_with_sessions()
+        config = self._config_with_sessions(
+            long_running=(timedelta(days=10), timedelta(hours=1)),
+            stale=(timedelta(days=10), timedelta(days=10)),
+        )
         ids = {r["session_id"] for r in search("--since", "2d", config_dir=config)}
-        self.assertEqual(ids, {"long-running"})
+        self.assertEqual(ids, {"long_running"})
+
+    def test_limit_keeps_most_recently_active_not_most_recently_started(self):
+        config = self._config_with_sessions(
+            long_running=(timedelta(days=10), timedelta(hours=1)),
+            a=(timedelta(days=3), timedelta(days=3)),
+            b=(timedelta(days=2), timedelta(days=2)),
+            c=(timedelta(days=1), timedelta(days=1)),
+        )
+        results = search("--since", "20d", "--limit", "2", config_dir=config)
+        self.assertEqual([r["session_id"] for r in results], ["long_running", "c"])
 
     def test_before_accepts_time_component(self):
         ids = {r["session_id"] for r in search("--before", "2026-03-09T12:00:00")}
@@ -377,16 +397,20 @@ class TestTimeWindow(unittest.TestCase):
             self.assertIn(A2_ID, ids, value)
             self.assertNotIn(A1_ID, ids, value)
 
-    def test_before_accepts_relative_duration(self):
-        ids = {r["session_id"] for r in search("--before", "1d")}
-        self.assertIn(A1_ID, ids)
+    def test_before_relative_duration_cuts_off_that_long_ago(self):
+        config = self._config_with_sessions(
+            old=(timedelta(days=3), timedelta(days=3)),
+            fresh=(timedelta(hours=1), timedelta(hours=1)),
+        )
+        ids = {r["session_id"] for r in search("--before", "1d", config_dir=config)}
+        self.assertEqual(ids, {"old"})
 
 
 class TestSort(unittest.TestCase):
     def test_results_sorted_desc(self):
         results = search()
-        starts = [r["started"] for r in results]
-        self.assertEqual(starts, sorted(starts, reverse=True))
+        ends = [r["ended"] for r in results]
+        self.assertEqual(ends, sorted(ends, reverse=True))
 
 
 if __name__ == "__main__":

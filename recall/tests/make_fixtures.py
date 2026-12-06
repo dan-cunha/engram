@@ -232,6 +232,8 @@ d1 = [
         {"id": "du1", "name": "Bash", "input": {"command": "terraform plan -out=zebratfplan"}},
         {"id": "du2", "name": "Write", "input": {"file_path": "/repo/infra/main.tf", "content": "resource marmosetcontent {}"}},
         {"id": "du3", "name": "Task", "input": {"description": "dig", "prompt": "delegate"}},
+        {"id": "du4", "name": "Bash", "input": {"command": "recall/bin/recall-search sentinelrecallterm --since 2w"}},
+        {"id": "du5", "name": "Bash", "input": {"command": "make deploy\n\t  --target   gnuspacing\n"}},
     ]),
     tool_result_user("2026-03-01T09:00:06Z", "du1", "ok"),
     user("2026-03-12T10:00:00Z", "wrap up the long job"),
@@ -242,6 +244,10 @@ d1_sub = [
     assistant("2026-03-01T09:01:05Z", "Searching.", tool_uses=[
         {"id": "ds1", "name": "Grep", "input": {"pattern": "wombatpattern"}},
     ]),
+]
+d1_nested_sub = [
+    user("2026-03-01T09:02:00Z", "map the nestedokapi"),
+    assistant("2026-03-01T09:02:05Z", "Mapping."),
 ]
 
 
@@ -255,6 +261,7 @@ def main() -> None:
     _write(FIXTURES / "project-c" / f"{C1_ID}.jsonl", c1)
     _write(FIXTURES / "project-d" / f"{D1_ID}.jsonl", d1)
     _write(FIXTURES / "project-d" / D1_ID / "subagents" / "agent-yyy.jsonl", d1_sub)
+    _write(FIXTURES / "project-d" / D1_ID / "subagents" / "workflows" / "wf1" / "agent-zzz.jsonl", d1_nested_sub)
     print(f"Wrote fixtures under {FIXTURES}")
 
 
