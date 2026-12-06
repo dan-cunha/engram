@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -137,4 +137,18 @@ test("an existing .engram ignore line and the global store leave .gitignore unch
   rmSync(join(s.proj, ".gitignore"));
   assert.equal(save(s, ["--scope", "global", "--name", "g"], "Global fact.").status, 0);
   assert.ok(!existsSync(join(s.proj, ".gitignore")));
+}));
+
+test("saving and replacing leave only the record and INDEX.md in the store", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  assert.equal(save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.").status, 0);
+  assert.deepEqual(readdirSync(s.projectStore).sort(), ["INDEX.md", "a.md"]);
+  assert.equal(read(join(s.projectStore, "a.md")), "---\nname: a\n---\nSecond.\n");
+}));
+
+test("a failed rename removes the temp file", withScaffold((s) => {
+  mkdirSync(join(s.projectStore, "a.md"), { recursive: true });
+  const r = save(s, ["--scope", "project", "--name", "a", "--replace"], "Fact.");
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(readdirSync(s.projectStore).filter((name) => name.endsWith(".tmp")), []);
 }));

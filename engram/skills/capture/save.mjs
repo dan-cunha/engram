@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { globalStoreDir, projectStoreDir } from "../../lib/paths-config.mjs";
@@ -43,7 +43,7 @@ if (values.remove) {
   if (!fileExists && !hasIndexEntry(storeDir, values.name)) fail(`no ${values.scope} record named ${values.name}`);
   ensureIndexLines(storeDir);
   if (fileExists) rmSync(recordPath);
-  removeIndexEntry(storeDir, values.name);
+  removeIndexEntry(storeDir);
   console.log(fileExists
     ? `removed ${recordPath} and its INDEX.md line`
     : `${recordPath} was already missing; removed its INDEX.md line`);
@@ -71,11 +71,22 @@ function gitignoreProjectStore(storeDir) {
   appendFileSync(gitignore, `${current && !current.endsWith("\n") ? "\n" : ""}.engram/\n`);
 }
 
+function writeRecordAtomically(path, content) {
+  const tempPath = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tempPath, content);
+    renameSync(tempPath, path);
+  } catch (error) {
+    rmSync(tempPath, { force: true });
+    throw error;
+  }
+}
+
 const createsProjectStore = values.scope === "project" && !existsSync(storeDir);
 const frontmatter = ["---", `name: ${values.name}`, "---"];
 ensureIndexLines(storeDir);
 mkdirSync(storeDir, { recursive: true });
 if (createsProjectStore) gitignoreProjectStore(storeDir);
-writeFileSync(recordPath, `${frontmatter.join("\n")}\n${body}\n`);
+writeRecordAtomically(recordPath, `${frontmatter.join("\n")}\n${body}\n`);
 setIndexEntry(storeDir, values.name, summary);
 console.log(`${exists ? "replaced" : "wrote"} ${recordPath} and its INDEX.md line`);
