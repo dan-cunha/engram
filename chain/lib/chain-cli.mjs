@@ -129,7 +129,8 @@ async function cmdAnswer(pos, cwd, prog) {
   return cmdStart({}, [runDir], cwd, prog);
 }
 
-function cmdMigrate(flags, cwd) {
+function cmdMigrate(flags, pos, cwd) {
+  if (pos.length) throw new ChainError(`migrate takes no path argument (got "${pos[0]}"); to adopt a moved project's items run: engram chain migrate --from <old path>`);
   if (flags.from === true || flags.from === "") throw new ChainError("--from takes the old project path");
   for (const line of flags.from === undefined ? migrateProjectKeys() : adoptMovedProject(resolve(cwd, flags.from), cwd)) console.log(line);
   return 0;
@@ -149,7 +150,7 @@ export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = 
     if (sub === "status") return cmdStatus(flags, pos, cwd);
     if (sub === "stop") return cmdStop(pos, cwd);
     if (sub === "close") return cmdClose(flags, pos, cwd);
-    if (sub === "migrate") return cmdMigrate(flags, cwd);
+    if (sub === "migrate") return cmdMigrate(flags, pos, cwd);
     return await cmdAnswer(pos, cwd, prog);
   } catch (e) {
     if (!(e instanceof ChainError)) throw e;

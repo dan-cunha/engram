@@ -19,7 +19,7 @@ const subfolders = (dir) => {
 
 export const isUnderPath = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
-const ownerRootOf = (recorded, name) => {
+export const ownerRootOf = (recorded, name) => {
   for (let dir = recorded; ; dir = dirname(dir)) {
     if (basename(dir) === name) return dir;
     if (dirname(dir) === dir) return recorded;
@@ -38,10 +38,9 @@ export function findLeftovers({ root, projectDir, itemsOf, recordedPath, resolve
     for (const item of itemsOf(join(root, folder))) {
       const recorded = recordedPath(item);
       if (typeof recorded !== "string" || !isAbsolute(recorded)) continue;
-      if (!existsSync(recorded)) {
-        const oldPath = ownerRootOf(recorded, name);
-        count(`moved ${oldPath}`, { kind: "moved", oldPath });
-      } else if (legacy && resolvesHere(recorded)) count("unmigrated", { kind: "unmigrated", folder });
+      const oldPath = ownerRootOf(recorded, name);
+      if (!existsSync(oldPath)) count(`moved ${oldPath}`, { kind: "moved", oldPath });
+      else if (legacy && resolvesHere(existsSync(recorded) ? recorded : oldPath)) count("unmigrated", { kind: "unmigrated", folder });
     }
   }
   return [...groups.values()];

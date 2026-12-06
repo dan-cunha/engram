@@ -95,8 +95,8 @@ The torch parked to survive `/clear`, picked up by the next session started in t
 - Saved: `<config>/torch/saved/<project key>/<name>.md`.
 - Settled chain-blocked torches: `<config>/torch/retired/<project key>/`.
 - `<project key>` is `<project folder name>-<hash>`: the hash is the first 8 hex characters of the SHA-256 of the project root's real path (symlinks resolved, true case).
-- A lookup never renames or moves a folder. Folders named by the bare project folder name predate the key; `chain migrate` moves their contents to keyed folders, and `chain migrate --from <old path>` adopts the items of a project that moved from `<old path>`.
-- When this project has no keyed saved folder, `stash ls` and `resume` look, read-only, for same-named leftovers and print one `note:` line per finding on stderr naming the `chain migrate` call that adopts them. They offer items whose recorded project path no longer exists and this project's unmigrated items, never a same-named project whose path still exists.
+- A lookup never renames or moves a folder. Folders named by the bare project folder name predate the key; `chain migrate` moves their contents to keyed folders, and `chain migrate --from <old path>` adopts the items of a project that moved from `<old path>`, rewriting each adopted torch's `project:` line to the new root.
+- When this project has no keyed saved folder, `stash ls` and `resume` look, read-only, for same-named leftovers and print one `note:` line per finding on stderr naming the `chain migrate` call that adopts them. They offer items whose old project root no longer exists and this project's unmigrated items, never a same-named project whose root still exists.
 - No index file; listing scans the folder.
 - Each file carries a `project: <absolute root>` line.
 - `<config>` is `CLAUDE_CONFIG_DIR` or `~/.claude`.

@@ -25,6 +25,12 @@ const legacyRun = (root, name, cwd, extra = {}) => {
   return dir;
 };
 
+const legacyRunAt = (root, folder, name, cwd) => {
+  const dir = join(root, folder, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ cwd, goal: "g" }));
+};
+
 const legacyTorch = (root, name, projectDir) => {
   const dir = join(root, "site");
   mkdirSync(dir, { recursive: true });
@@ -103,15 +109,70 @@ test("an item with no project, a gone path or a taken destination stays in the l
   done(w);
 });
 
-test("a folder already in keyed form is left alone even when an item inside names another project", () => {
+test("a folder is already keyed only when its name is the computed key: a torch naming another project leaves it for that project's folder", () => {
   const w = world();
   const a = project(w, "a");
   const b = project(w, "b");
   const dir = join(savedRoot(), projectKey(a));
   mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "mine.md"), `---\nname: mine\nproject: ${a}\n---\nbody\n`);
   writeFileSync(join(dir, "stray.md"), `---\nname: stray\nproject: ${b}\n---\nbody\n`);
+  assert.deepEqual(migrateProjectKeys(), [`moved torch/saved/${projectKey(a)} -> torch/saved/${projectKey(b)}: stray.md`]);
+  assert.deepEqual(names(dir), ["mine.md"]);
   assert.deepEqual(migrateProjectKeys(), ["nothing to migrate"]);
-  assert.deepEqual(names(dir), ["stray.md"]);
+  done(w);
+});
+
+test("a legacy folder whose project name ends in eight hex digits still gets its not-moved reasons and its torches moved", () => {
+  const w = world();
+  const dated = join(w.base, "x", "release-20261206");
+  mkdirSync(join(dated, ".git"), { recursive: true });
+  const dir = join(savedRoot(), "release-20261206");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "anon.md"), "---\nname: anon\n---\nbody\n");
+  writeFileSync(join(dir, "gone.md"), `---\nname: gone\nproject: ${join(w.base, "gone", "release-20261206")}\n---\nbody\n`);
+  writeFileSync(join(dir, "wip.md"), `---\nname: wip\nproject: ${dated}\n---\nbody\n`);
+  const text = migrateProjectKeys().join("\n");
+  assert.match(text, /not moved torch\/saved\/release-20261206\/anon\.md: no project recorded/);
+  assert.match(text, /not moved torch\/saved\/release-20261206\/gone\.md: recorded project .* no longer exists/);
+  assert.deepEqual(names(join(savedRoot(), projectKey(dated))), ["wip.md"]);
+  done(w);
+});
+
+test("a genuinely keyed folder holding gone-path items is not listed again by a second migrate", () => {
+  const w = world();
+  const goneRoot = join(w.base, "gone", "site");
+  const keyed = projectKey(goneRoot);
+  legacyRunAt(chainRoot(), keyed, "20260101-000000", join(goneRoot, "src"));
+  mkdirSync(join(savedRoot(), keyed), { recursive: true });
+  writeFileSync(join(savedRoot(), keyed, "old.md"), `---\nname: old\nproject: ${goneRoot}\n---\nbody\n`);
+  assert.deepEqual(migrateProjectKeys(), ["nothing to migrate"]);
+  done(w);
+});
+
+test("a legacy torch folder left holding only non-torch files is kept, never deleted, and prints no line", () => {
+  const w = world();
+  const a = project(w, "a");
+  const dir = join(savedRoot(), "site");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, ".DS_Store"), "x");
+  assert.deepEqual(migrateProjectKeys(), ["nothing to migrate"]);
+  legacyTorch(savedRoot(), "wip", a);
+  assert.deepEqual(migrateProjectKeys(), [`moved torch/saved/site -> torch/saved/${projectKey(a)}: wip.md`]);
+  assert.deepEqual(names(dir), [".DS_Store"]);
+  done(w);
+});
+
+test("plain migrate rewrites no recorded path", () => {
+  const w = world();
+  const a = project(w, "a");
+  const src = join(a, "src");
+  mkdirSync(src);
+  legacyRun(chainRoot(), "20260101-000000", src);
+  legacyTorch(savedRoot(), "wip", a);
+  migrateProjectKeys();
+  assert.equal(JSON.parse(readFileSync(join(chainRoot(), projectKey(a), "20260101-000000", "run.json"), "utf8")).cwd, src);
+  assert.match(readFileSync(join(savedRoot(), projectKey(a), "wip.md"), "utf8"), new RegExp(`\\nproject: ${a}\\n`));
   done(w);
 });
 

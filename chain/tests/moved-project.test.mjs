@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { world, done, BIN } from "./chain-helpers.mjs";
-import { adoptMovedProject } from "../lib/migrate-keys.mjs";
+import { adoptMovedProject, migrateProjectKeys } from "../lib/migrate-keys.mjs";
 import { movedProjectNotice } from "../lib/moved-notice.mjs";
 import { projectKey } from "../lib/project-key.mjs";
 import { chainRoot, autotorchRoot } from "../lib/run-layout.mjs";
@@ -143,5 +143,94 @@ test("status prints the notice on stderr only, then --from adopts and the notice
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `moved chain/${oldFolder} -> chain/${newKey}: 20260101-000000\n`);
   assert.equal(status("--json").stderr, "");
+  done(w);
+});
+
+test("a notice never suggests a --from the adopt would refuse: a deleted subfolder under a live project is that project's unmigrated item", () => {
+  const { w, newPath } = movedWorld();
+  const other = repo(w.base, "elsewhere", "app");
+  run(chainRoot(), "app", "20260101-000000", join(newPath, "pkg"));
+  run(chainRoot(), "app", "20260102-000000", join(other, "pkg"));
+  const lines = movedProjectNotice(newPath);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^note: 1 stored item in the legacy "app" storage folder .*chain migrate$/);
+  for (const line of lines) {
+    const from = line.match(/--from (\S+)/)?.[1];
+    if (from) assert.equal(existsSync(from), false);
+  }
+  done(w);
+});
+
+test("plain migrate moves a run whose cwd subfolder is gone to the project that still holds it, and leaves another project's alone", () => {
+  const { w, newPath, newKey } = movedWorld();
+  const other = repo(w.base, "elsewhere", "app");
+  run(chainRoot(), "app", "20260101-000000", join(newPath, "pkg"));
+  run(chainRoot(), "app", "20260102-000000", join(other, "pkg"));
+  assert.equal(movedProjectNotice(newPath).length, 1);
+  const lines = migrateProjectKeys();
+  assert.deepEqual(names(join(chainRoot(), projectKey(newPath))), ["20260101-000000"]);
+  assert.deepEqual(names(join(chainRoot(), projectKey(other))), ["20260102-000000"]);
+  assert.ok(lines.includes(`moved chain/app -> chain/${newKey}: 20260101-000000`));
+  assert.deepEqual(movedProjectNotice(newPath), []);
+  done(w);
+});
+
+test("migrate with a positional argument refuses and points at --from, moving nothing", () => {
+  const { w, oldPath, newPath, oldFolder } = movedWorld();
+  run(chainRoot(), oldFolder, "20260101-000000", oldPath);
+  const r = spawnSync(BIN, ["migrate", oldPath], { cwd: newPath, env: process.env, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /migrate --from <old path>/);
+  assert.deepEqual(names(join(chainRoot(), oldFolder)), ["20260101-000000"]);
+  done(w);
+});
+
+test("--from rewrites what it moves: run cwd and worktree path are re-rooted, a torch's project: line is the new root and the rest is untouched", () => {
+  const { w, oldPath, newPath, oldFolder, newKey } = movedWorld();
+  const worktree = { path: join(oldPath, ".worktrees", "x"), branch: "b", base: "abc", subdir: "src" };
+  const chainRun = run(chainRoot(), oldFolder, "20260101-000000", join(oldPath, "src"), { worktree });
+  const auto = run(autotorchRoot(), oldFolder, "20260102-000000-auto", oldPath, { kind: "autotorch" });
+  const body = `---\ntitle: wip\nname: wip\nscope: project\nproject: ${oldPath}\nrun: app/20260101-000000\n---\nmentions project: ${oldPath}\n`;
+  mkdirSync(join(savedRoot(), oldFolder), { recursive: true });
+  writeFileSync(join(savedRoot(), oldFolder, "wip.md"), body);
+  adoptMovedProject(oldPath, newPath);
+  const movedRun = JSON.parse(readFileSync(join(chainRoot(), newKey, "20260101-000000", "run.json"), "utf8"));
+  assert.equal(movedRun.cwd, join(newPath, "src"));
+  assert.deepEqual(movedRun.worktree, { ...worktree, path: join(newPath, ".worktrees", "x") });
+  assert.equal(movedRun.goal, "g");
+  assert.equal(JSON.parse(readFileSync(join(autotorchRoot(), newKey, "20260102-000000-auto", "run.json"), "utf8")).cwd, newPath);
+  assert.equal(readFileSync(join(savedRoot(), newKey, "wip.md"), "utf8"), body.replace(`\nproject: ${oldPath}\nrun`, `\nproject: ${newPath}\nrun`));
+  assert.equal(existsSync(chainRun), false);
+  assert.equal(existsSync(auto), false);
+  done(w);
+});
+
+test("--from finds items recorded under a canonical spelling of the old path that the user typed another way", () => {
+  const w = world();
+  const real = join(w.base, "real");
+  mkdirSync(real);
+  symlinkSync(real, join(w.base, "link"));
+  const recorded = join(realpathSync(real), "old", "app");
+  const typed = join(w.base, "link", "old", "app");
+  const newPath = repo(w.base, "new", "app");
+  run(chainRoot(), "app", "20260101-000000", join(recorded, "src"));
+  const lines = adoptMovedProject(typed, newPath);
+  assert.deepEqual(lines, [`moved chain/app -> chain/${projectKey(newPath)}: 20260101-000000`]);
+  done(w);
+});
+
+test("--from matches a differently cased spelling of the old path on a case-insensitive volume", (t) => {
+  const w = world();
+  const probe = join(w.base, "CaseProbe");
+  mkdirSync(probe);
+  if (!existsSync(join(w.base, "caseprobe"))) {
+    done(w);
+    return t.skip("case-sensitive volume");
+  }
+  const newPath = repo(w.base, "new", "app");
+  run(chainRoot(), "app", "20260101-000000", join(w.base, "Old", "App", "src"));
+  const lines = adoptMovedProject(join(w.base, "old", "app"), newPath);
+  assert.deepEqual(lines, [`moved chain/app -> chain/${projectKey(newPath)}: 20260101-000000`]);
   done(w);
 });

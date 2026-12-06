@@ -42,3 +42,13 @@ test("stash ls and resume put the adopt notice on stderr for a moved project and
   assert.equal(torch(e, "stash", "ls").stderr, "");
   rmSync(e.base, { recursive: true, force: true });
 });
+
+test("a torch recorded in a deleted subfolder of this live project counts as this project's unmigrated item, with no --from suggested", () => {
+  const e = env();
+  const saved = join(e.cfg, "torch", "saved");
+  stashAt(join(saved, "proj"), "deep", join(e.proj, "pkg"));
+  const r = torch(e, "stash", "ls");
+  assert.match(r.stderr, /^note: 1 stored item in the legacy "proj" storage folder .*chain migrate\n$/);
+  assert.doesNotMatch(r.stderr, /--from/);
+  rmSync(e.base, { recursive: true, force: true });
+});
