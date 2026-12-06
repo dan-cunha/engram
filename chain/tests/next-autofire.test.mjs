@@ -1057,6 +1057,41 @@ test("an armed turn with no Next ends finished when tasks are known closed or no
   assert.equal(run({ message: "0 of 2 back.", state: ARMED }).end, "finished");
 });
 
+test("a closing Queued line over open tasks keeps the arm and the parked list after a Next was parked", () => {
+  const message = "0 of 2 back: dashboard-split unit 2 is running as two coders (the file move, and the README/INSTALL split).\n\n\u23f3 Queued: commit, review, fix-pass and merge both, then run each plugin's full suite once on `audit-2026-12`.";
+  const parkedNext = { text: "Next \u{1F526} (new session): run the dashboard split.", ts: 1 };
+  const armed = { ...ARMED, count: 1, run: "/r", lastNext: parkedNext.text, parked: [parkedNext] };
+  const stays = (out) => {
+    assert.deepEqual([out.verdict, out.end], [null, null]);
+    const state = out.state ?? armed;
+    assert.deepEqual([state.armed, state.count, state.run, state.parked], [true, 1, "/r", [parkedNext]]);
+  };
+  stays(run({ message, state: armed, stopHookActive: true, openTaskIds: () => ["a1", "a2"] }));
+  stays(run({ message, state: armed, stopHookActive: true, openTaskIds: () => null }));
+});
+
+test("a kept-armed parked run ends parked on the notification turn that finds the tasks done", () => {
+  const parkedNext = { text: "Next: push main.", ts: 1 };
+  const armed = { ...ARMED, count: 1, run: "/r", parked: [parkedNext] };
+  const kept = run({ message: "0 of 2 back.\n\n\u23f3 Queued: merge both.", state: armed, stopHookActive: true, openTaskIds: () => ["a1"] });
+  assert.equal(kept.end, null);
+  const notified = { ...armed, notificationTurn: true };
+  const done = run({ ...FIRST_STOP, message: "Both merged; suites green.", state: notified, openTaskIds: () => [] });
+  assert.deepEqual([done.verdict, done.end, done.state.armed], [null, "parked", false]);
+  assert.deepEqual(done.endState.parked, [parkedNext]);
+  assert.deepEqual(run({ ...FIRST_STOP, message: "Both merged.\n\u23f3 Queued: more.", state: notified, openTaskIds: () => ["a1"] }), NONE);
+  const withNext = run({ ...FIRST_STOP, message: "Both merged.\n\nNext: run the migration tests.", state: notified, openTaskIds: () => [] });
+  assert.deepEqual([withNext.verdict, withNext.end], [null, "parked"]);
+  assert.deepEqual(withNext.endState.parked.map((p) => p.text), ["Next: push main.", "Next: run the migration tests."]);
+});
+
+test("a stop after a parked Next still ends parked when tasks are known closed or no Queued line closes the message", () => {
+  const message = "0 of 2 back.\n\n\u23f3 Queued: merge both.";
+  const armed = { ...ARMED, count: 1, run: "/r", parked: [{ text: "Next: push main.", ts: 1 }] };
+  assert.equal(run({ message, state: armed, stopHookActive: true, openTaskIds: () => [] }).end, "parked");
+  assert.equal(run({ message: "0 of 2 back.", state: armed, stopHookActive: true, openTaskIds: () => ["a1"] }).end, "parked");
+});
+
 test("a Queued line leaves an unarmed pane as it was and is not a Next", () => {
   const unarmed = run({ message: "Waiting.\n\n\u23f3 Queued: merge.", state: FRESH, stopHookActive: false });
   assert.deepEqual([unarmed.verdict, unarmed.end, unarmed.state?.armed ?? false], [null, null, false]);
@@ -1079,7 +1114,7 @@ test("a notification turn's first stop with no Next keeps an armed run while tas
   assert.deepEqual(run({ ...FIRST_STOP, message: progress, state: { ...NOTIFIED, run: "/r", gen: 3 }, ...OPEN }), NONE);
   assert.deepEqual(run({ ...FIRST_STOP, message: progress, state: NOTIFIED, openTaskIds: () => null }), NONE);
   assert.deepEqual(run({ ...FIRST_STOP, message: `${progress}\n\u23f3 Queued: merge.`, state: NOTIFIED }), NONE);
-  assert.deepEqual(run({ ...FIRST_STOP, message: progress, state: parked }), NONE);
+  assert.deepEqual(run({ ...FIRST_STOP, message: progress, state: parked, ...OPEN }), NONE);
   assert.deepEqual(run({ ...FIRST_STOP, message: "", state: parked }), NONE);
   assert.deepEqual(run({ ...FIRST_STOP, message: progress, state: { ...FRESH, notificationTurn: true } }), NONE);
 });
