@@ -19,12 +19,12 @@ function openThreadsLine(cwd) {
   return length ? `${length} open thread${length === 1 ? "" : "s"} — \`torch resume\` lists them` : "";
 }
 
-function claimPendingTorch({ source, env = process.env }) {
-  return source === "clear" ? claimPending({ env }) : null;
+function claimPendingTorch({ source, cwd, env = process.env }) {
+  return source === "clear" ? claimPending({ env, cwd }) : null;
 }
 
 function handoffOutput({ event, source, cwd, env = process.env }) {
-  const pending = claimPendingTorch({ source, env });
+  const pending = claimPendingTorch({ source, cwd, env });
   const torch = pending ? `${TORCH_HEADER}\n${pending.body}` : "";
   const additionalContext = [openThreadsLine(cwd), torch].filter(Boolean).join("\n");
   if (!additionalContext) return null;

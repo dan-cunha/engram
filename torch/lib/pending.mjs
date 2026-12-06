@@ -1,7 +1,7 @@
 // A torch that crosses /clear by itself: `torch --pend` parks it here, keyed by the
 // terminal pane, and the SessionStart handoff hook claims it once the cleared session starts.
 import { writeFileSync, readFileSync, renameSync, rmSync, mkdirSync, realpathSync, readdirSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, relative, isAbsolute } from "node:path";
 import { randomBytes } from "node:crypto";
 import { paneKey, pendingDir, pendingPath, peekPending, PENDING_MAX_AGE_MS, CLAIMED_SUFFIX } from "./pane-pending.mjs";
 
@@ -52,12 +52,25 @@ export function writePending(body, { env = process.env, cwd = process.cwd(), now
   return path;
 }
 
+function sameProject(parked, session) {
+  const inside = (outer, inner) => { const rel = relative(outer, inner); return !rel.startsWith("..") && !isAbsolute(rel); };
+  return inside(parked, session) || inside(session, parked);
+}
+
+function parkedForOtherProject(path, cwd) {
+  let parked;
+  try { parked = JSON.parse(readFileSync(path, "utf8"))?.cwd; } catch { return false; }
+  return typeof parked === "string" && !sameProject(canonical(parked), canonical(cwd));
+}
+
 // Rename-then-read-then-delete: only the session whose rename succeeds ever sees the body and recap.
-export function claimPending({ env = process.env, now = Date.now() } = {}) {
+// A pane reused for another project leaves the waiting torch untouched for the project it was parked in.
+export function claimPending({ env = process.env, now = Date.now(), cwd = process.cwd() } = {}) {
   const key = paneKey(env);
   if (!key) return null;
   sweepPending(now);
   const path = pendingPath(key);
+  if (parkedForOtherProject(path, cwd)) return null;
   const claimed = `${path}.claim-${process.pid}-${randomBytes(4).toString("hex")}`;
   try { renameSync(path, claimed); } catch { return null; }
   let rec = null;

@@ -203,16 +203,6 @@ test("a torch older than 60 minutes is dropped, not injected", () => {
   rmSync(s.base, { recursive: true, force: true });
 });
 
-test("a torch pended from another cwd still claims: the pane is the identity", () => {
-  const s = scaffold();
-  pend(s, { TMUX_PANE: "%7" });
-  const other = join(s.base, "other");
-  mkdirSync(other);
-  assert.ok(pickup(s, { TMUX_PANE: "%7" }, "clear", other).includes("Say hi."));
-  assert.deepEqual(pendingFiles(s).map((f) => f.replace(/^[0-9a-f]+/, "")), [".json.claimed"]);
-  rmSync(s.base, { recursive: true, force: true });
-});
-
 test("sweep removes expired entries and old tmp/claim strays, spares fresh ones", () => {
   const s = scaffold();
   pend(s, { TMUX_PANE: "%old" });
@@ -279,8 +269,23 @@ test("torch --pend --auto writes only the torch and its recap, and the claim han
   pend(s, pane, TORCH, ["--auto", "--recap", "did it"]);
   const { rec } = withConfigDir(s, () => peekPending({ env: pane }));
   assert.deepEqual(Object.keys(rec).sort(), ["auto", "body", "cwd", "key", "recap", "ts"]);
-  const claimed = withConfigDir(s, () => claimPending({ env: pane }));
+  const claimed = withConfigDir(s, () => claimPending({ env: pane, cwd: s.proj }));
   assert.deepEqual(claimed, { body: TORCH.trim(), recap: "did it" });
+  rmSync(s.base, { recursive: true, force: true });
+});
+
+test("a session in another project leaves the waiting torch for the project it was parked in", () => {
+  const s = scaffold();
+  const pane = { TMUX_PANE: "%9" };
+  const other = join(s.base, "other");
+  mkdirSync(join(other, ".git"), { recursive: true });
+  pend(s, pane);
+  assert.equal(pickup(s, pane, "clear", other), "");
+  assert.equal(pendingFiles(s).length, 1);
+  const sub = join(s.proj, "src");
+  mkdirSync(sub);
+  assert.match(pickup(s, pane, "clear", sub), /Next/);
+  assert.deepEqual(pendingFiles(s).filter((f) => f.endsWith(".json")), []);
   rmSync(s.base, { recursive: true, force: true });
 });
 
