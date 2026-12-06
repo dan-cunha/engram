@@ -1,4 +1,4 @@
-// The app learns store folders from `engram state --json`: the global store at start-up and in the background (never on a poll), the project store once per refine. Run: node --test tests/
+// The app learns store folders from `dashboard state --json`: the global store at start-up and in the background (never on a poll), the project store once per refine. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
@@ -45,7 +45,7 @@ function countingSpawns(fn, replacement) {
   }
 }
 
-// Every spawn of `engram state`, sync or async, in the order made. `failFirst` async lookups fail without a child.
+// Every spawn of `dashboard state`, sync or async, in the order made. `failFirst` async lookups fail without a child.
 async function countingStateSpawns(fn, { failFirst = 0 } = {}) {
   const realSync = childProcess.spawnSync;
   const realExec = childProcess.execFile;
@@ -153,7 +153,7 @@ test("a failed background lookup is not kept: none inside the retry window, one 
   const inside = await countingStateSpawns(async () => [globalStoreDir(), globalStoreDir()]);
   assert.deepEqual(inside.result, [null, null]);
   assert.deepEqual(inside.states, []);
-  assert.throws(() => requireGlobalStoreDir(), (e) => e instanceof StoreUnknownError && /global store folder is unknown \(engram state printed no JSON/.test(e.message));
+  assert.throws(() => requireGlobalStoreDir(), (e) => e instanceof StoreUnknownError && /global store folder is unknown \(dashboard state printed no JSON/.test(e.message));
   advance(25_000);
   const after = await countingStateSpawns(async () => { globalStoreDir(); return untilKnown(); });
   assert.equal(after.result, pluginGlobalStoreDir());
@@ -272,8 +272,8 @@ test("team-actions.log with no global store: the write is reported on stderr and
 }));
 
 test("a timed-out engram child says how long it was actually given", async () => withConfigDir(async (proj) => {
-  assert.throws(() => runEngramSync(proj, ["state", "--json"], "", 1), /engram state timed out after 0\.001s/);
-  await assert.rejects(runEngram(proj, ["state", "--json"], "", 1), /engram state timed out after 0\.001s/);
+  assert.throws(() => runEngramSync(proj, ["state", "--json"], "", 1), /dashboard state timed out after 0\.001s/);
+  await assert.rejects(runEngram(proj, ["state", "--json"], "", 1), /dashboard state timed out after 0\.001s/);
 }));
 
 const RECORD = (body) => `---\nname: keep-one\ntype: ref\nscope: project\nlast_verified: 2026-08-01\nttl: 90d\ntokens: 12\n---\n${body}\n`;

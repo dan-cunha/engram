@@ -8,11 +8,12 @@ const { chainCommands } = await importChainApi();
 
 const GLOBAL_BOOL_FLAGS = ["help"];
 
-export const COMMANDS = [...dashboardCommands, ...handoffCommands("engram"), ...autotorchCommands, ...chainCommands]
+const dashboardChainCommands = chainCommands.map((c) => ({ ...c, usage: c.usage.replace(/^( {2})engram chain /gm, "$1dashboard chain ") }));
+
+export const COMMANDS = [...dashboardCommands, ...handoffCommands("dashboard"), ...autotorchCommands, ...dashboardChainCommands]
   .sort((a, b) => a.order - b.order);
 
 const unique = (names) => [...new Set(names)];
-const namesOf = (command) => [command.name, ...(command.aliases ?? [])];
 
 const declaresFlags = (command) => Boolean(command.subcommands || command.flags);
 const flagTables = (command) => command.subcommands ? Object.values(command.subcommands).map((s) => s.flags) : [command.flags];
@@ -33,21 +34,3 @@ export const BOOL_FLAGS = new Set([
 export const USAGE = Object.fromEntries(COMMANDS.map((c) => [c.name, c.usage]));
 
 export const CMD_ALIASES = Object.fromEntries(COMMANDS.flatMap((c) => (c.aliases ?? []).map((alias) => [alias, c.name])));
-
-const escapeRegExp = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const startsWithWord = (token, word) => new RegExp(`^${escapeRegExp(word)}(?!\\w)`).test(token);
-const unquoted = (token) => token.replace(/^["']|["']$/g, "");
-const isArgument = (token) => {
-  const bare = unquoted(token);
-  return !bare.startsWith("--") && bare !== "-h";
-};
-
-export function commandWritesStore([name, ...rest] = []) {
-  if (name === undefined) return false;
-  const guard = COMMANDS.find((c) => namesOf(c).some((n) => startsWithWord(name, n)))?.guard;
-  if (!guard) return false;
-  if (guard === "write") return true;
-  if (guard.writeWithArgument) return rest.some(isArgument);
-  if (guard.writeUnlessSubcommand) return !(rest[0] !== undefined && guard.writeUnlessSubcommand.some((sub) => startsWithWord(rest[0], sub)));
-  return false;
-}

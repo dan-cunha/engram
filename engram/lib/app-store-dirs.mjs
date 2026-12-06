@@ -1,4 +1,4 @@
-// Where the app keeps its own files and checks plugin records: store folders only the engram CLI can name, read from `engram state --json`.
+// Where the app keeps its own files and checks plugin records: store folders only the dashboard CLI can name, read from `dashboard state --json`.
 import { isAbsolute } from "node:path";
 import { runEngram, runEngramSync, existingDir } from "./engram-cli.mjs";
 import { configDir } from "./app-paths-config.mjs";
@@ -17,7 +17,7 @@ const absolute = (value) => (typeof value === "string" && isAbsolute(value) ? va
 
 const globalStoreFrom = (state) => {
   const dir = absolute(state?.globalStore);
-  return dir ? { dir } : { reason: "engram state --json named no absolute globalStore" };
+  return dir ? { dir } : { reason: "dashboard state --json named no absolute globalStore" };
 };
 
 function settle(key, { dir, reason }) {

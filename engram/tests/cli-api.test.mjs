@@ -1,4 +1,4 @@
-// engram api — authenticated GET against a running dashboard. Run: node --test tests/
+// dashboard api — authenticated GET against a running dashboard. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -42,12 +42,12 @@ test("api reports a rejected token and a missing route on stderr with a nonzero 
   try {
     const missing = engCode(e, ["api", "/api/nope", "--port", port]);
     assert.notEqual(missing.code, 0);
-    assert.match(missing.out, /engram api: 404 \/api\/nope/);
+    assert.match(missing.out, /dashboard api: 404 \/api\/nope/);
 
     writeFileSync(join(e.cfg, "engram-dashboard.token"), `${"0".repeat(32)}\n`);
     const forged = engCode(e, ["api", "/api/ping", "--port", port]);
     assert.notEqual(forged.code, 0);
-    assert.match(forged.out, /engram api: 403 \/api\/ping/);
+    assert.match(forged.out, /dashboard api: 403 \/api\/ping/);
     assert.match(forged.out, /always-on dashboard/);
   } finally {
     child.kill();
@@ -60,7 +60,7 @@ test("api names the missing token file", () => {
   mkdirSync(e.cfg, { recursive: true });
   const r = engCode(e, ["api", "/api/ping", "--port", "1"]);
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /engram api: no token at .*engram-dashboard\.token/);
+  assert.match(r.out, /dashboard api: no token at .*engram-dashboard\.token/);
   assert.match(r.out, /always-on dashboard/);
   rmSync(e.base, { recursive: true, force: true });
 });
@@ -71,7 +71,7 @@ test("api says so when no dashboard is listening", () => {
   writeFileSync(join(e.cfg, "engram-dashboard.token"), `${"a".repeat(32)}\n`);
   const r = engCode(e, ["api", "/api/ping", "--port", "1"]);
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /engram api: no dashboard on 127\.0\.0\.1:1/);
+  assert.match(r.out, /dashboard api: no dashboard on 127\.0\.0\.1:1/);
   rmSync(e.base, { recursive: true, force: true });
 });
 
@@ -81,7 +81,7 @@ test("api rejects a bare --port", () => {
   writeFileSync(join(e.cfg, "engram-dashboard.token"), `${"a".repeat(32)}\n`);
   const r = engCode(e, ["api", "/api/ping", "--port"]);
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /engram api: --port must be 1-65535/);
+  assert.match(r.out, /dashboard api: --port must be 1-65535/);
   rmSync(e.base, { recursive: true, force: true });
 });
 
@@ -89,6 +89,6 @@ test("api without a path prints usage and exits nonzero", () => {
   const e = env();
   const r = engCode(e, ["api"]);
   assert.notEqual(r.code, 0);
-  assert.match(r.out, /engram api <path>/);
+  assert.match(r.out, /dashboard api <path>/);
   rmSync(e.base, { recursive: true, force: true });
 });

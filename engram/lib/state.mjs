@@ -12,7 +12,7 @@ function torchStashes(cwd) {
       stashIndex: torchJson(["stash", "ls", "--all", "--json", "--prune"], { cwd }),
     };
   } catch (e) {
-    console.error(`engram state: stashes unavailable, reporting none (${e.message.replace(/\s*\n\s*/g, " ")})`);
+    console.error(`dashboard state: stashes unavailable, reporting none (${e.message.replace(/\s*\n\s*/g, " ")})`);
     return { stashes: [], stashIndex: [] };
   }
 }

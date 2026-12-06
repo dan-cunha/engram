@@ -5,7 +5,7 @@ import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
-export const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "engram");
+export const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dashboard");
 export const CHROME = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].filter(Boolean).find((p) => existsSync(p));
 export const skip = CHROME ? false : "no Chrome installed";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

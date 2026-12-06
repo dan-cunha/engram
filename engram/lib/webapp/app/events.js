@@ -192,7 +192,7 @@
   });
 
   if (!TOKEN && !TEAM) {
-    app.innerHTML = '<div class="notice"><h1>engram</h1><p class="err">This page needs the full address that <code>engram dashboard</code> printed '
+    app.innerHTML = '<div class="notice"><h1>engram</h1><p class="err">This page needs the full address that <code>dashboard dashboard</code> printed '
       + "(it ends in <code>#t=…</code>). Open that link once; this browser remembers it after that.</p></div>";
     return;
   }

@@ -2,14 +2,14 @@ export const dashboardCommands = [
   {
     name: "state", order: 20,
     flags: { json: "bool" },
-    usage: `  engram state --json               the stash and starter state the dashboard reads, as JSON (store paths, stashes, stash index)`,
+    usage: `  dashboard state --json               the stash and starter state the dashboard reads, as JSON (store paths, stashes, stash index)`,
   },
   {
     name: "dashboard", order: 9,
     flags: {
       "no-open": "bool", port: "value", on: "value", bind: "value", "allow-host": "value", "always-on": "bool",
     },
-    usage: `  engram dashboard [--no-open] [--port N] [--on <ssh-host>]   the work board in the browser
+    usage: `  dashboard dashboard [--no-open] [--port N] [--on <ssh-host>]   the work board in the browser
       exits once the tab stops heartbeating, unless --always-on
       --always-on   never idle-exit; the token is kept in <config>/engram-dashboard.token so the URL survives restarts
       --bind <addr>   listen address (default 127.0.0.1)
@@ -19,7 +19,7 @@ export const dashboardCommands = [
   {
     name: "api", order: 10,
     flags: { port: "value" },
-    usage: `  engram api <path> [--port 4747]   GET the always-on dashboard's API (it serves the store of the directory it was started in) with the standing token (<config>/engram-dashboard.token) and print the body; nonzero exit on non-2xx or no dashboard
-      e.g. engram api /api/ping`,
+    usage: `  dashboard api <path> [--port 4747]   GET the always-on dashboard's API (it serves the store of the directory it was started in) with the standing token (<config>/engram-dashboard.token) and print the body; nonzero exit on non-2xx or no dashboard
+      e.g. dashboard api /api/ping`,
   },
 ];

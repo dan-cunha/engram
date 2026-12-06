@@ -27,7 +27,7 @@ function run(args, input = "") {
 }
 
 test("engram alone, with no torch or chain sibling, runs the CLI", () => {
-  const r = run([join(copy, "lib", "cli.mjs"), "help"]);
+  const r = run([join(copy, "lib", "handoff-cli.mjs"), "help"]);
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stderr, /ERR_MODULE_NOT_FOUND/);
 });

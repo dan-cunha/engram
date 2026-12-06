@@ -59,7 +59,7 @@ function isStorePath(p, cwd = process.cwd()) {
   return n === gs || n.startsWith(gs + sep);
 }
 
-// Bash write-vectors: an engram or torch invocation the command registry marks as a store
+// Bash write-vectors: an engram, dashboard or torch invocation the command registry marks as a store
 // write, or a redirect/copy/edit into a store path. Read invocations (bare
 // resume/`stash ls`) and plain reads (cat/grep) pass through.
 //
@@ -69,9 +69,9 @@ function isStorePath(p, cwd = process.cwd()) {
 // | & subshell/substitution `(` backtick, past wrappers and the binary's path), so a
 // bare MENTION of the token — a quoted commit message, an echo/grep argument —
 // doesn't trip the gate. The exec tools carry code whose strings hold the commands,
-// so any `engram <args>` or `torch <args>` in the code counts, except inside a comment.
+// so any `engram <args>`, `dashboard <args>` or `torch <args>` in the code counts, except inside a comment.
 const INVOCATION_TOKEN = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
-const STORE_BINARY = /^["']?(?:\S*\/)?(?:engram|torch)["']?$/;
+const STORE_BINARY = /^["']?(?:\S*\/)?(?:engram|dashboard|torch)["']?$/;
 const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 const REDIRECTION = /^\d*[<>]/;
 const REDIRECTION_OPERATOR = /^\d*[<>]+$/;
@@ -149,8 +149,8 @@ function bashInvocationReason(cmd) {
   return null;
 }
 
-const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(?:engram|torch)\s+([^;|&\n]*)/g;
-const EXEC_INVOCATION = /\b(?:engram|torch)\s+([^;|&\n]*)/g;
+const EXEC_CODE_UNIT = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|("|'|`)((?:\\[\s\S]|(?!\1)[^\\])*)\1|\b(?:engram|dashboard|torch)\s+([^;|&\n]*)/g;
+const EXEC_INVOCATION = /\b(?:engram|dashboard|torch)\s+([^;|&\n]*)/g;
 
 function* execInvocationArguments(code) {
   for (const [, , literal, bareArguments] of code.matchAll(EXEC_CODE_UNIT)) {
@@ -599,7 +599,7 @@ function emit(decision, reason) {
 }
 
 try {
-  const registry = await import("../lib/commands/index.mjs");
+  const registry = await import("../lib/handoff-commands.mjs");
   ({ commandWritesStore } = registry);
   if (typeof commandWritesStore !== "function") throw new Error("command registry derives no write decision");
   knownCommandNames = registry.COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]);

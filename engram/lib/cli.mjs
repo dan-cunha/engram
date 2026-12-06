@@ -47,7 +47,7 @@ function unknownFlagError(cmd, flags) {
   if (!known) return null;
   const bad = Object.keys(flags).filter((k) => k !== "help" && !known.includes(k));
   if (!bad.length) return null;
-  return `engram ${cmd}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}\n`
+  return `dashboard ${cmd}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}\n`
     + `${cmd} takes: ${known.map((k) => `--${k}`).join(" ")}\n`
     + `\n${USAGE[cmd]}`;
 }
@@ -101,9 +101,9 @@ function cmdDashboard(flags) {
   let team = null;
   if (teamCfg?.enabled === true) {
     const refused = refuseBind(teamCfg.bind);
-    if (refused) { console.error(`engram dashboard: team listener: ${refused}`); process.exit(1); }
+    if (refused) { console.error(`dashboard dashboard: team listener: ${refused}`); process.exit(1); }
     const teamPort = teamCfg.port === undefined ? DASHBOARD_DEFAULTS.team.port : Number(teamCfg.port);
-    if (!Number.isInteger(teamPort) || teamPort < 0 || teamPort > 65535) { console.error("engram dashboard: team listener: port must be 0-65535"); process.exit(1); }
+    if (!Number.isInteger(teamPort) || teamPort < 0 || teamPort > 65535) { console.error("dashboard dashboard: team listener: port must be 0-65535"); process.exit(1); }
     team = { bind: String(teamCfg.bind).trim(), port: teamPort, hosts: Array.isArray(teamCfg.hosts) ? teamCfg.hosts.map(String) : [] };
   }
   serve({
@@ -122,23 +122,23 @@ function cmdDashboard(flags) {
 
 async function cmdApi(flags, pos) {
   const path = pos[0];
-  if (!path || !path.startsWith("/")) { console.error("engram api <path> [--port N]   e.g. engram api /api/ping"); process.exit(1); }
+  if (!path || !path.startsWith("/")) { console.error("dashboard api <path> [--port N]   e.g. dashboard api /api/ping"); process.exit(1); }
   const port = flags.port === undefined ? 4747 : typeof flags.port === "string" ? Number(flags.port) : NaN;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error("engram api: --port must be 1-65535"); process.exit(1); }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error("dashboard api: --port must be 1-65535"); process.exit(1); }
   const tokenFile = join(configDir(), "engram-dashboard.token");
-  if (!existsSync(tokenFile)) { console.error(`engram api: no token at ${tokenFile}. engram api talks to the always-on dashboard: start it with \`engram dashboard --always-on --port ${port}\``); process.exit(1); }
+  if (!existsSync(tokenFile)) { console.error(`dashboard api: no token at ${tokenFile}. dashboard api talks to the always-on dashboard: start it with \`dashboard dashboard --always-on --port ${port}\``); process.exit(1); }
   const token = readFileSync(tokenFile, "utf8").trim();
   let res;
   try {
     res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { "x-engram-token": token } });
   } catch (e) {
-    console.error(`engram api: no dashboard on 127.0.0.1:${port} (${e.cause?.code || e.cause?.errors?.[0]?.code || e.message})`);
+    console.error(`dashboard api: no dashboard on 127.0.0.1:${port} (${e.cause?.code || e.cause?.errors?.[0]?.code || e.message})`);
     process.exit(1);
   }
   const body = await res.text();
   if (!res.ok) {
-    console.error(`engram api: ${res.status} ${path}: ${body.trim()}`);
-    if (res.status === 403) console.error(`engram api talks to the always-on dashboard (engram dashboard --always-on --port ${port}); a plain engram dashboard has a different token. Point at the right one with --port.`);
+    console.error(`dashboard api: ${res.status} ${path}: ${body.trim()}`);
+    if (res.status === 403) console.error(`dashboard api talks to the always-on dashboard (dashboard dashboard --always-on --port ${port}); a plain dashboard dashboard has a different token. Point at the right one with --port.`);
     process.exit(1);
   }
   process.stdout.write(body);
@@ -177,7 +177,7 @@ const UNLOCK_KEYCHAIN = "{ ! command -v security >/dev/null || security show-key
 async function dashboardOn(host, flags) {
   const local = await freePort();
   const port = Number(flags.port) || 49152 + Math.floor(Math.random() * 16000);
-  const remote = `${remoteCd()} && ${UNLOCK_KEYCHAIN}; engram dashboard --no-open --port ${port}`;
+  const remote = `${remoteCd()} && ${UNLOCK_KEYCHAIN}; dashboard dashboard --no-open --port ${port}`;
   const ssh = spawn("ssh", ["-tt", "-o", "ExitOnForwardFailure=yes", "-L", `${local}:127.0.0.1:${port}`, host, remote],
     { stdio: ["inherit", "pipe", "inherit"] });
   let out = ""; let opened = false;
@@ -191,13 +191,13 @@ async function dashboardOn(host, flags) {
     process.stdout.write(out.replace(m[0], `${url}  (${host})`));
     if (!flags["no-open"]) openBrowser(url);
   });
-  ssh.on("error", (e) => { console.error(`engram dashboard --on ${host}: ${e.message}`); process.exit(1); });
+  ssh.on("error", (e) => { console.error(`dashboard dashboard --on ${host}: ${e.message}`); process.exit(1); });
   ssh.on("exit", (code) => process.exit(code ?? 1));
 }
 
-const cmdChain = (flags, pos, argv) => forwardChain(argv.slice(1), { prog: "engram chain" });
+const cmdChain = (flags, pos, argv) => forwardChain(argv.slice(1), { prog: "dashboard chain" });
 
-const HELP = `engram — torches, stashes and chains on native Claude Code primitives\n\n${Object.values(USAGE).join("\n")}`;
+const HELP = `dashboard — the work board, chains and torch state on native Claude Code primitives\n\n${Object.values(USAGE).join("\n")}`;
 
 const HANDLERS = {
   state: (flags) => cmdState(flags),

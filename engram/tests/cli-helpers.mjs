@@ -1,11 +1,11 @@
-// engram CLI helpers: spawn bin/engram against a temp global+project store.
+// dashboard CLI helpers: spawn bin/dashboard against a temp global+project store.
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 
-export const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "engram");
+export const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dashboard");
 
 export function env() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "engram-cli-")));

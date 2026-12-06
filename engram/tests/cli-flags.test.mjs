@@ -1,4 +1,4 @@
-// engram CLI integration tests — flag parsing, help, stdin. Run: node --test tests/
+// dashboard CLI integration tests — flag parsing, help, stdin. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, existsSync, readFileSync, rmSync, openSync, closeSync } from "node:fs";
@@ -12,7 +12,7 @@ test("unknown flag is named, with the command's real flags and usage", () => {
   assert.ok(out, "stash exits nonzero on an unknown flag");
   assert.match(out, /unknown flags --body, --verbose/, "both bad flags named");
   assert.match(out, /--yes --title --name/, "the real flags listed");
-  assert.match(out, /engram stash --yes <body>/, "usage quoted");
+  assert.match(out, /dashboard stash --yes <body>/, "usage quoted");
   assert.doesNotMatch(out, /no torch body/, "not misreported as an empty body");
   assert.ok(!existsSync(join(savedDir(e), "x.md")), "nothing written");
   rmSync(e.base, { recursive: true, force: true });
@@ -46,9 +46,9 @@ test("every flag each command reads is on its own allowlist", () => {
 test("--help and -h print one command's usage without reading a body", () => {
   const e = env();
   const long = eng(e, ["stash", "--help"]);
-  assert.match(long, /engram stash --yes <body>/);
-  assert.match(long, /engram stash rename/, "multi-line block kept whole");
-  assert.doesNotMatch(long, /engram resume \[slug\]/, "one block, not the whole help");
+  assert.match(long, /dashboard stash --yes <body>/);
+  assert.match(long, /dashboard stash rename/, "multi-line block kept whole");
+  assert.doesNotMatch(long, /dashboard resume \[slug\]/, "one block, not the whole help");
   assert.equal(eng(e, ["stash", "-h"]), long, "-h matches --help");
   // -h reaches pos, not flags — it must not be taken for a torch body.
   assert.ok(!existsSync(savedDir(e)), "-h did not stash anything");
@@ -59,10 +59,10 @@ test("help lists every dispatchable command exactly once", () => {
   const e = env();
   const help = eng(e, ["help"]);
   for (const c of ["dashboard", "api", "resume", "fit", "torch", "stash", "state", "config", "chain"]) {
-    assert.match(help, new RegExp(`engram ${c}[ \\n]`), `${c} documented`);
+    assert.match(help, new RegExp(`dashboard ${c}[ \\n]`), `${c} documented`);
   }
   for (const gone of ["init", "add", "check", "recall", "ls", "why", "budget", "sources", "doctor", "review", "prune", "edit"]) {
-    assert.doesNotMatch(help, new RegExp(`^  engram ${gone}[ \\n]`, "m"), `${gone} is gone`);
+    assert.doesNotMatch(help, new RegExp(`^  dashboard ${gone}[ \\n]`, "m"), `${gone} is gone`);
   }
   rmSync(e.base, { recursive: true, force: true });
 });
