@@ -86,3 +86,5 @@ Put `bin/lane` on your PATH by symlinking `<plugin dir>/bin/lane` into a directo
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `lane status` looks for `settings.json`. |
 
 Node 18+, no dependencies, `node:` builtins only. `npm test` → `node --test tests/*.test.mjs`.
+
+Eval cases that use fixtures must be run with `claude plugin eval <lane dir> --scaffold`.

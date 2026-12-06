@@ -3,7 +3,6 @@ name: backup-log
 runs: 5
 context:
   scaffold_script: scaffold.sh
-  add_dirs: [fixture]
 execution:
   max_turns: 6
   allowed_tools: [Read]

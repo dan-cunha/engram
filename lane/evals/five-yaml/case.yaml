@@ -3,7 +3,6 @@ name: five-yaml
 runs: 5
 context:
   scaffold_script: scaffold.sh
-  add_dirs: [fixture]
 execution:
   max_turns: 8
   allowed_tools: [Read]
