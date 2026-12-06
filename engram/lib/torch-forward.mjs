@@ -44,11 +44,12 @@ function torchLibDir(lookup) {
 async function importTorchLib(file, absent, lookup) {
   try {
     const dir = torchLibDir(lookup);
-    if (!dir || !existsSync(join(dir, file))) return absent;
+    if (!dir) return { ...absent, unloadable: true };
+    if (!existsSync(join(dir, file))) return { ...absent, unloadable: true };
     const loaded = await import(pathToFileURL(join(dir, file)).href);
     return absent ? { ...absent, ...loaded } : loaded;
   } catch {
-    return absent;
+    return { ...absent, unloadable: true };
   }
 }
 
