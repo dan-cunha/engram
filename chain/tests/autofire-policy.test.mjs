@@ -115,14 +115,27 @@ test("without arm_phrases in the config the default phrases still arm and disarm
   assert.equal(decideArm({ prompt: "autotorch stop!", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
 });
 
-test("a negated, questioned or quoted mention of an arm phrase does not arm; a plain request still does", () => {
-  const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: {} }).state.armed;
-  for (const prompt of ["don't auto torch this one", "no auto torch", "do not use auto-torch", "never autotorch", "stop auto torch", "what does auto torch do", "how does auto next work?", "explain auto torch", "tell me about auto torch", "what does \"auto torch\" mean", "don't want to turn on auto torch"]) {
-    assert.equal(armed(prompt), false, prompt);
-  }
-  for (const prompt of ["turn on auto torch", "don't forget to auto torch", "stop at the deploy step, auto torch", "don't auto torch this one, but auto torch the next"]) {
-    assert.equal(armed(prompt), true, prompt);
-  }
+test("an arm phrase arms unless its clause is a question or negates it before the phrase", () => {
+  const armed = (prompt, cfg = {}) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg }).state.armed;
+  const armsOn = [
+    "auto torch", "turn on auto torch", "stop at the deploy step, auto torch", "when you're done, auto torch", "is it ok to auto torch? yes, auto torch",
+    "fix the thing we talked about\nauto torch", "the plan is to use auto torch", "Do the AutoTorch thing", "please go auto-torch on this",
+    "please run on autopilot now", "turn on \"auto torch\"", "don't auto torch this one, but auto torch the next", "auto next on", "and then auto torch",
+  ];
+  const armsOff = [
+    "don't auto torch this one", "I don't want you to auto torch", "no more auto torch", "no auto torch", "stop auto torch", "please don't do auto torch",
+    "do not ever auto torch", "what does auto torch do", "why doesn't auto torch work", "why isn't auto torch firing?", "does this repo have auto torch?",
+    "what does *auto torch* mean", "what happens when I say auto torch", "how about auto torch", "auto torch?", "and what is auto torch", "do you auto torch",
+    "never autotorch", "how does auto next work?",
+  ];
+  for (const prompt of armsOn) assert.equal(armed(prompt, prompt.includes("autopilot") ? { arm_phrases: ["autopilot"] } : {}), true, prompt);
+  for (const prompt of armsOff) assert.equal(armed(prompt), false, prompt);
+});
+
+test("a configured arm phrase obeys the same exclusion rule", () => {
+  const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: { arm_phrases: ["engage now"] } }).state.armed;
+  for (const prompt of ["engage now", "when you're done, engage   now", "please go engage now on this", "line one\nengage now", "don't engage now, but engage now"]) assert.equal(armed(prompt), true, prompt);
+  for (const prompt of ["don't engage now", "what does engage now do", "does this have engage now?", "no engage now"]) assert.equal(armed(prompt), false, prompt);
 });
 
 test("the auto next aliases arm, and their off forms disarm", () => {
