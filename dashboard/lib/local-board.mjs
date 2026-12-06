@@ -35,7 +35,7 @@ function runItem(run) {
   return {
     key: `${run.slug}/${run.run}`,
     title: Runs.runTitle(run) || run.run,
-    project: run.slug,
+    project: Runs.projectName(run.slug),
     status: run.state,
     place: place(state, since, extra),
     runs: [{ label: run.run, status: run.state, updated: iso(run.active ?? since), run_dir: run.dir, ...(run.chain ? { chain: run.chain } : {}) }],

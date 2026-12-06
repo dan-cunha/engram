@@ -37,7 +37,7 @@ export const handoffCommands = (prog) => [
       --prune   accepted and ignored; saved torches have no index to prune
   ${prog} stash rename <slug> <title> [--json] [--stash-dir <path>]   retitle a stashed torch (--title <text> in place of the positional title; --json prints {ok, name, title})
   ${prog} stash prune [--apply]      delete finished chain-done stashes (open and blocked threads stay)
-  ${prog} stash prune --blocked [--apply]   move chain-blocked stashes to <config>/torch/retired/<project folder name>/ when the tracker.command tracker reports every ref in ## Where settled (dry-run default; unknown, nothing named, or a malformed reply = keep; refuses while stash.blocked_retire_* config keys remain)`,
+  ${prog} stash prune --blocked [--apply]   move chain-blocked stashes to <config>/torch/retired/<project folder name>-<path hash>/ when the tracker.command tracker reports every ref in ## Where settled (dry-run default; unknown, nothing named, or a malformed reply = keep; refuses while stash.blocked_retire_* config keys remain)`,
   },
 ];
 

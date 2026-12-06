@@ -884,11 +884,11 @@ test("work: with no provider configured the built-in Local chains board lists ru
   assert.deepEqual([p.name, p.title, p.actions], ["Local chains", "Local chains", []]);
   assert.deepEqual(p.board.stages.map((st) => [st.key, st.states.map((x) => x.key)]), [["chains", ["up-next", "running", "stopped", "done"]]]);
   const card = p.items.find((i) => i.key === `${e.slug}/${CHAIN_RUN}`);
-  assert.deepEqual([card.title, card.project, card.place.stage, card.place.state, card.place.needs, card.place.reason], ["opener", e.slug, "chains", "stopped", true, "Driver died"]);
+  assert.deepEqual([card.title, card.project, card.place.stage, card.place.state, card.place.needs, card.place.reason], ["opener", "proj", "chains", "stopped", true, "Driver died"]);
   assert.equal(card.runs[0].chain.key, `${e.slug}/${CHAIN_RUN}`);
   assert.equal(card.runs[0].chain.state, "dead");
   const loose = p.items.find((i) => i.key.startsWith("handoff:"));
-  assert.deepEqual([loose.title, loose.project, loose.place.state, loose.runs], ["loose handoff", e.slug, "up-next", []]);
+  assert.deepEqual([loose.title, loose.project, loose.place.state, loose.runs], ["loose handoff", "proj", "up-next", []]);
   assert.equal(p.items.some((i) => i.key.startsWith("other/")), false);
   s.stop();
 });

@@ -61,6 +61,20 @@ test("chain lists, and clearing a run drops, torches the torch CLI saved", { ski
   done(w);
 });
 
+test("clearing a run keyed by its project folder drops a torch saved under the bare folder name", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  assert.notEqual(basename(dirname(dir)), basename(w.proj));
+  const legacy = saveTorch(w.proj, { name: "legacy", title: "legacy", body: "# l\n", run: `${basename(w.proj)}/${stamp}` });
+  const otherRun = saveTorch(w.proj, { name: "other-run", title: "other run", body: "# o\n", run: `${basename(w.proj)}/19990101-000000` });
+  clearRun(dir);
+  assert.equal(existsSync(legacy), false);
+  assert.equal(existsSync(otherRun), true);
+  done(w);
+});
+
 test("same-named projects save to separate folders, and chain writes where the torch CLI writes", { skip }, () => {
   const w = world();
   const other = join(w.base, "other", basename(w.proj));

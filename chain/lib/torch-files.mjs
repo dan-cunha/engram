@@ -5,6 +5,7 @@ import { join, basename, dirname, resolve } from "node:path";
 import { configDir, globalStoreDir, sharedProjectRoot, readJsonObject, mergeKeys } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
 import { projectKey } from "./project-key.mjs";
+import { sameRunKey } from "./run-keys.mjs";
 
 const DEFAULT_CUT_THRESHOLD_TOKENS = 110000;
 
@@ -114,7 +115,7 @@ export function dropSavedTorchesOfRun(runKey) {
     for (const abs of savedFilesIn(dir)) {
       let run = null;
       try { run = parseSaved(abs).run; } catch {}
-      if (run === runKey) rmSync(abs);
+      if (sameRunKey(run, runKey)) rmSync(abs);
     }
   }
 }

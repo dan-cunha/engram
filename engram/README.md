@@ -17,7 +17,7 @@ Files + Claude Code hooks + a `engram` CLI. Two **local-only (gitignored)** memo
 - **Global** `~/.claude/engram/` — records that apply everywhere.
 - **Project** `<repo>/.engram/` — records for this repo (a linked worktree uses its main checkout's store), and `config.json`. `save.mjs` adds `.engram/` to the repo's `.gitignore` when it creates the directory.
 
-Stashed torches are in neither store: torch keeps them in `<config>/torch/saved/<project folder name>/`.
+Stashed torches are in neither store: torch keeps them in `<config>/torch/saved/<project folder name>-<path hash>/`.
 
 One **SessionStart** hook, `loader/loader.mjs`, is the memory loader: it prints `# engram`, then each store's index under a heading that names the record folder, `## global — <absolute folder>/<name>.md; open if its line is relevant` and the same form for `## project`: each section is that index's `- [name] summary` lines, whole, with no token budget and no expiry. Other text in `INDEX.md` is not printed, and `save.mjs` rewrites `INDEX.md` to those lines only. A missing `INDEX.md` is generated from the records. A store with no records gets no section, and when both are empty there is no `# engram` block. Claude Code cuts session-start text at 10,000 characters, which is the real ceiling. The torch plugin owns the non-memory SessionStart part: its `hooks/session-handoff.mjs` carries the open-threads count line, the pending torch on `clear`, and auto-torch arming, and its `hooks/torch-autoclear.mjs` types `/clear` for auto-/clear. The torch plugin installs with engram, so torch pickup on `/clear` and auto-/clear come with it. The loader and torch's handoff hook run in parallel, so their output arrives as separate context blocks in no fixed order.
 
