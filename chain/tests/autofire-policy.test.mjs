@@ -311,6 +311,23 @@ test("whitespace in configured values is trimmed and matches any whitespace run"
   assert.equal(asksUserToCheck("Next: Sam check the logs", { user_name: " Sam " }), true);
 });
 
+test("publish parks only when it is clearly outward", () => {
+  const wronglyParked = [
+    "Next 🔦 (new session): Read `/path/to/STATE-session2.md` (then `STATE.md` beside it) and finish from its REMAINING list: dashboard-split unit 2, each plugin's full suite once on `audit-2026-12`, merge to engram `main` locally, refresh installed plugins, prune the plugin cache, remove unit worktrees and branches except `audit/project-key`, and publish the final report.",
+    "Next: Read `/path/to/STATE.md` and finish the engram audit implementation from it: commit, review and merge the five in-flight units, run the remaining units and the dashboard split, write the listed docs, run each plugin's full suite once on `audit-2026-12`, merge to engram `main` locally, prune the plugin cache, draft lane-dedupe as a lane-tune proposal, and publish the final report.",
+    "Next: publish the findings page.",
+    "Next: publish the final report.",
+  ];
+  for (const t of wronglyParked) assert.equal(needsUser(t), false, t);
+  for (const t of ["publish the release", "npm publish the package", "npm publish", "publish to npm", "publish v2.1.0", "publish 2.1.0", "publish my-pkg@1.2.3 to npm", "cargo publish", "pnpm publish", "vsce publish", "poetry publish", "publish the Docker image", "publish the extension to the marketplace", "publish the site to Netlify", "publish to maven central", "publish to TestPyPI", "publish the helm chart", "publish the notes to Slack", "publish the report to Confluence", "published the package"]) {
+    assert.equal(needsUser(`Next: ${t}`), true, t);
+  }
+  assert.equal(needsUser("Next: publish the package.", { park_publish_verbs: [] }), false);
+  assert.equal(needsUser("Next: publish the sonnet.", { park_publish_local_objects: ["sonnet"] }), false);
+  assert.equal(needsUser("Next: publish the report.", { park_publish_local_objects: [] }), true);
+  assert.equal(needsUser("Next: broadcast the package.", { park_publish_verbs: ["broadcast"] }), true);
+});
+
 test("the defaults park what they always parked and let local work run", () => {
   for (const t of ["push main", "deploy to prod", "publish the package", "ship it", "release v2", "send an email to the team", "post a comment on the PR", "delete the prod database", "open the PR", "gh pr create", "rm -rf ~/old"]) {
     assert.equal(needsUser(`Next: ${t}`), true, t);

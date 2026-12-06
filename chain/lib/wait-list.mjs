@@ -6,10 +6,13 @@ export const IN_PANE_PARK_LISTS = {
   park_verbs: [
     "push", "pushes", "pushed", "pushing",
     ...withTenses(["deploy", "redeploy", "re-deploy"]),
-    "publish", "publishes", "published", "publishing",
     "ship", "ships", "shipped", "shipping",
   ],
   park_release_verbs: ["release", "releases", "released", "releasing"],
+  park_publish_verbs: ["publish", "publishes", "published", "publishing"],
+  park_publish_local_objects: [
+    ...withPlurals(["report", "page", "finding", "artifact", "doc", "document", "deck", "dashboard", "proposal"]), "summary", "summaries", "writeup", "write-up",
+  ],
   park_send_verbs: [
     "post", "send", "publish", "upload", "submit", "share", "announce", "notify", "email", "e-mail", "message", "dm", "ping", "forward", "reply", "replies", "respond", "comment",
   ],

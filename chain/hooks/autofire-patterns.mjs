@@ -50,11 +50,14 @@ export function outwardActPattern(policy) {
   const externalTarget = `(?:${anyOf(policy.park_external_targets)}|the\\s+${anyOf(policy.park_external_target_nouns)}|${anyOf(policy.park_change_requests)})`;
   const remoteNoun = anyOf(policy.park_remote_nouns);
   const destroyVerbs = anyOf(policy.park_destroy_verbs);
+  const publishVerbs = anyOf(policy.park_publish_verbs);
+  const localPublishObject = anyOf(policy.park_publish_local_objects);
   return new RegExp(
     `(?<!\\w)${anyOf(policy.park_verbs)}(?!\\w)|\\bforce[- ]push` +
     "|\\b(?:gh\\s+pr|glab\\s+mr)\\b" +
     "|\\bmerg(?:e|es|ing)\\b[^.;\\n]*?\\b(?:on|at|via|in|to)\\s+(?:the\\s+)?(?:remote|origin|upstream|github|gitlab)\\b" +
     `|(?<!\\w)${anyOf(policy.park_release_verbs)}(?!\\w)(?!\\s+(?:builds?|candidates?|notes?|branch(?:es)?|scripts?|config\\w*|artifacts?|mode|tests?|changelog|checklist|workflow)\\b)` +
+    `|(?<![\\w-])${publishVerbs}(?![\\w-])(?!(?:\\s+[\\w@/.-]+){0,3}?\\s+${localPublishObject}(?![\\w-]))` +
     `|\\bsend(?:s|ing)?\\s+(?:\\S+\\s+){0,3}?${anyOf(policy.park_send_objects)}(?!\\w)` +
     `|\\bpost(?:s|ing)?\\s+(?:\\S+\\s+){0,3}?${anyOf(policy.park_post_objects)}(?!\\w)` +
     `|(?<!\\w)${anyOf(policy.park_send_verbs)}\\w*(?!\\w)[^.;\\n]*?\\b(?:to|on|in|at|via|for|with)\\s+(?:(?:the|a|an|this|that|our|their)\\s+)?(?:\\w+\\s+)?${externalTarget}(?!\\w)` +
