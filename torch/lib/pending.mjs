@@ -1,9 +1,9 @@
 // A torch that crosses /clear by itself: `torch --pend` parks it here, keyed by the
 // terminal pane, and the SessionStart handoff hook claims it once the cleared session starts.
-import { writeFileSync, readFileSync, renameSync, rmSync, mkdirSync, realpathSync, readdirSync, statSync } from "node:fs";
-import { join, resolve, relative, isAbsolute } from "node:path";
+import { writeFileSync, readFileSync, renameSync, rmSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { paneKey, pendingDir, pendingPath, peekPending, PENDING_MAX_AGE_MS, CLAIMED_SUFFIX } from "./pane-pending.mjs";
+import { paneKey, pendingDir, pendingPath, peekPending, canonicalPath, recordInProject, PENDING_MAX_AGE_MS, CLAIMED_SUFFIX } from "./pane-pending.mjs";
 
 export { paneKey, pendingDir, pendingPath, peekPending, PENDING_MAX_AGE_MS };
 
@@ -12,10 +12,6 @@ const STRAY_MIN_AGE_MS = 60 * 1000;
 const SIDECAR_SUFFIXES = [".noticed", ".noticing", ".fired", ".owed"];
 
 const SWEPT_SUFFIXES = [...SIDECAR_SUFFIXES, CLAIMED_SUFFIX];
-
-function canonical(p) {
-  try { return realpathSync(p); } catch { return resolve(p); }
-}
 
 // Never throws. Stray tmp/claim files are spared while young: a live claim or write owns them.
 export function sweepPending(now = Date.now()) {
@@ -47,20 +43,15 @@ export function writePending(body, { env = process.env, cwd = process.cwd(), now
   const path = pendingPath(key);
   mkdirSync(pendingDir(), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
-  writeFileSync(tmp, JSON.stringify({ key, cwd: canonical(cwd), ts: now, body, ...(recap.trim() && { recap: recap.trim() }), ...(auto && { auto: true }) }));
+  writeFileSync(tmp, JSON.stringify({ key, cwd: canonicalPath(cwd), ts: now, body, ...(recap.trim() && { recap: recap.trim() }), ...(auto && { auto: true }) }));
   renameSync(tmp, path);
   return path;
 }
 
-function sameProject(parked, session) {
-  const inside = (outer, inner) => { const rel = relative(outer, inner); return !rel.startsWith("..") && !isAbsolute(rel); };
-  return inside(parked, session) || inside(session, parked);
-}
-
 function parkedForOtherProject(path, cwd) {
-  let parked;
-  try { parked = JSON.parse(readFileSync(path, "utf8"))?.cwd; } catch { return false; }
-  return typeof parked === "string" && !sameProject(canonical(parked), canonical(cwd));
+  let rec;
+  try { rec = JSON.parse(readFileSync(path, "utf8")); } catch { return false; }
+  return !recordInProject(rec, cwd);
 }
 
 // Rename-then-read-then-delete: only the session whose rename succeeds ever sees the body and recap.

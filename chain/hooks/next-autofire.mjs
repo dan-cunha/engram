@@ -305,7 +305,7 @@ function main() {
       tasksOpen: reads.tasksOpen,
       openTaskIds: reads.openTaskIds,
       madeNoToolCalls: once(() => noToolCallsSinceBlockOfFile(input.transcript_path)),
-      pendingAuto: peekPending({ env })?.rec.auto === true,
+      pendingAuto: peekPending({ env, cwd })?.rec.auto === true,
       stopped: Boolean(old.armed && old.run && isStopped(old.run)),
     });
     const { verdict, state, end, endState, notice } = result;
