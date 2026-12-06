@@ -5,6 +5,7 @@ import { listStashes, writeStash, popStash, pruneChainDoneStashes, pruneBlockedS
 import { renderDraft, resolveSession, firstCwd, torchFit, prepareConfig, PREPARE_DEFAULTS } from "./torch.mjs";
 import { writePending, paneKey } from "./pending.mjs";
 import { trackerCommand, retiredBlockedKeyRefusal } from "./tracker.mjs";
+import { noticeMovedProject } from "./moved-notice.mjs";
 import { handoffCommands, draftPendCommands, configPrepareCommand } from "./commands.mjs";
 
 const PROG = process.env.TORCH_PROG || "torch";
@@ -90,6 +91,7 @@ function cmdResume(flags, pos) {
   const json = flags.json === true;
   if (json && !pos[0]) stashDie(`${PROG} resume --json <slug>`, true);
   if (!pos[0]) return listStash(false);
+  if (stashDirFlag(flags) === undefined) noticeMovedProject(CWD);
   let popped;
   try { popped = popStash(CWD, pos[0], stashDirFlag(flags), { exact: json }); }
   catch (err) { stashDie(err.message, json); }
@@ -100,6 +102,7 @@ function cmdResume(flags, pos) {
 }
 
 function listStash(all, { json = false, dir } = {}) {
+  if (!all && dir === undefined) noticeMovedProject(CWD);
   const rows = all ? listAllStashes() : listStashes(CWD, dir);
   if (json) { console.log(JSON.stringify(rows)); return; }
   const now = Date.now();
