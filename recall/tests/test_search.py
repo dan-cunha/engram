@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -35,11 +36,12 @@ B1_ID = "11111111-1111-1111-1111-111111111111"
 B2_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 B3_ID = "dddddddd-dddd-dddd-dddd-dddddddddddd"  # zero-assistant, must not appear
 C1_ID = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"  # ledger/audit fixture
+D1_ID = "ffffffff-ffff-ffff-ffff-ffffffffffff"  # terms only in tool inputs and a subagent
 
 
-def run(*args) -> tuple:
+def run(*args, config_dir: Path = FIXTURE_CONFIG_DIR) -> tuple:
     env = os.environ.copy()
-    env["CLAUDE_CONFIG_DIR"] = str(FIXTURE_CONFIG_DIR)
+    env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     env["HOME"] = _SANDBOX_HOME
     result = subprocess.run(
         [sys.executable, str(SCRIPT), *args],
@@ -48,8 +50,8 @@ def run(*args) -> tuple:
     return result.returncode, result.stdout, result.stderr
 
 
-def search(*args) -> list:
-    code, out, err = run(*args)
+def search(*args, config_dir: Path = FIXTURE_CONFIG_DIR) -> list:
+    code, out, err = run(*args, config_dir=config_dir)
     assert code == 0, f"exit {code}, stderr: {err}"
     return json.loads(out)
 
@@ -308,6 +310,76 @@ class TestLedger(unittest.TestCase):
         code, out, err = run("--ledger", "not-a-real-session")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out).get("error"), "session_not_found")
+
+
+class TestToolInputAndSubagentSearch(unittest.TestCase):
+    def test_bash_command_matches(self):
+        ids = {r["session_id"] for r in search("zebratfplan")}
+        self.assertEqual(ids, {D1_ID})
+
+    def test_write_content_matches(self):
+        ids = {r["session_id"] for r in search("marmosetcontent")}
+        self.assertEqual(ids, {D1_ID})
+
+    def test_subagent_prompt_attributes_to_parent(self):
+        results = search("quokkaregression")
+        self.assertEqual([r["session_id"] for r in results], [D1_ID])
+        self.assertNotIn("/subagents/", results[0]["file"])
+
+    def test_subagent_tool_input_matches(self):
+        ids = {r["session_id"] for r in search("wombatpattern")}
+        self.assertEqual(ids, {D1_ID})
+
+    def test_keywords_and_across_parent_and_subagent(self):
+        ids = {r["session_id"] for r in search("zebratfplan", "quokkaregression")}
+        self.assertEqual(ids, {D1_ID})
+        self.assertEqual(search("zebratfplan", "nosuchterm"), [])
+
+
+class TestTimeWindow(unittest.TestCase):
+    def _config_with_sessions(self) -> Path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import make_fixtures as mf
+
+        def iso(delta: timedelta) -> str:
+            return (datetime.now(timezone.utc) - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        root = Path(tempfile.mkdtemp(prefix="recall-test-config-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        projects = root / "projects" / "p"
+        long_running = [
+            mf.user(iso(timedelta(days=10)), "long running"),
+            mf.assistant(iso(timedelta(days=10)), "ok"),
+            mf.user(iso(timedelta(hours=1)), "still going"),
+            mf.assistant(iso(timedelta(hours=1)), "ok"),
+        ]
+        stale = [
+            mf.user(iso(timedelta(days=10)), "stale"),
+            mf.assistant(iso(timedelta(days=10)), "ok"),
+        ]
+        mf._write(projects / "long-running.jsonl", long_running)
+        mf._write(projects / "stale.jsonl", stale)
+        return root
+
+    def test_since_keeps_session_started_before_cutoff_but_active_after(self):
+        config = self._config_with_sessions()
+        ids = {r["session_id"] for r in search("--since", "2d", config_dir=config)}
+        self.assertEqual(ids, {"long-running"})
+
+    def test_before_accepts_time_component(self):
+        ids = {r["session_id"] for r in search("--before", "2026-03-09T12:00:00")}
+        self.assertIn(A2_ID, ids)
+        self.assertNotIn(A1_ID, ids)
+
+    def test_before_accepts_offset_and_space_separated_forms(self):
+        for value in ("2026-03-09T12:00:00+00:00", "2026-03-09T12:00:00Z", "2026-03-09 12:00"):
+            ids = {r["session_id"] for r in search("--before", value)}
+            self.assertIn(A2_ID, ids, value)
+            self.assertNotIn(A1_ID, ids, value)
+
+    def test_before_accepts_relative_duration(self):
+        ids = {r["session_id"] for r in search("--before", "1d")}
+        self.assertIn(A1_ID, ids)
 
 
 class TestSort(unittest.TestCase):
