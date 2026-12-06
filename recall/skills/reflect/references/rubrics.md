@@ -1,9 +1,5 @@
 # reflect — audit rubrics
 
-You are auditing a transcript of work **you did not do**. You have no memory of
-the session and no stake in its conclusions. Treat every claim in it as a
-stranger's claim.
-
 Answer in this order: **Q1 → Q3 → Q2**. Q2 is last because the biggest thing the
 user is missing is often itself an unverified claim or a tooling gap, and it
 answers better once those are on the table.
