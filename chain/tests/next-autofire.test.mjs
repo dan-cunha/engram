@@ -9,6 +9,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { asksUserToCheck, decide, findNext, needsUser, noToolCallsSinceBlock, noToolCallsSinceBlockOfFile, once, parkedStepsAbove, stopReads } from "../hooks/next-autofire.mjs";
 import { endMessage } from "../lib/autotorch.mjs";
 import { readState, writeState, statePath, claimHandoff } from "../lib/autotorch-state.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
+import { policyOf } from "../hooks/autofire-patterns.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HOOK = join(ROOT, "hooks", "next-autofire.mjs");
@@ -72,13 +74,25 @@ test("findNext does not fire when the Next or text after it asks Sam a question"
   assert.equal(findNext("Next: run the tests.\n\nOverflow block: a note.\nSecond line.\n\n").text, "Next: run the tests.");
 });
 
-test("both block reasons tell the model to park a Next that needs Sam, naming only outward acts, physical or credential steps, and Sam's own choices", () => {
-  for (const { verdict } of [run({ message: TORCH, state: ARMED }), run()]) {
-    assert.match(verdict.reason, /If this Next needs Sam \(a push, opening\/merging\/closing a PR or MR, a merge on the remote, a deploy, publishing a release, sending or posting to an external service or person, a deletion outside the repo or worktree, a physical or credential step only she can do, or a choice in her domain: taste, scope expansion, money, someone else's work, or her requirements conflicting\), do not run it\./);
-    assert.match(verdict.reason, /Park it\. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on it\./);
-    assert.match(verdict.reason, /make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line/);
-    assert.match(verdict.reason, /If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output\./);
-    assert.doesNotMatch(verdict.reason, /for those, end the turn with no further output/);
+const SAM_ARMED_CONTEXT = armedContext(policyOf(CFG));
+
+test("the park policy is stated once, in the armed context: outward acts, physical or credential steps, Sam's own choices, and how to close a park", () => {
+  assert.match(SAM_ARMED_CONTEXT, /If this Next needs Sam \(a push, opening\/merging\/closing a PR or MR, a merge on the remote, a deploy, publishing a release, sending or posting to an external service or person, a deletion outside the repo or worktree, a physical or credential step only she can do, or a choice in her domain: taste, scope expansion, money, someone else's work, or her requirements conflicting\), do not run it\./);
+  assert.match(SAM_ARMED_CONTEXT, /Park it\. Finish every other in-scope step that is unblocked and does not need Sam, skipping steps that depend on it\./);
+  assert.match(SAM_ARMED_CONTEXT, /make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line/);
+  assert.match(SAM_ARMED_CONTEXT, /If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output\./);
+});
+
+test("each fire's reason points at the armed policy instead of repeating it, and stays short", () => {
+  const reasons = [
+    run({ message: TORCH, state: ARMED }).verdict.reason,
+    run().verdict.reason,
+    run({ message: "Pushed.\n\nNext: push main to GitLab.", state: ARMED }).verdict.reason,
+  ];
+  for (const reason of reasons) {
+    assert.match(reason, /auto-fire park policy/);
+    assert.doesNotMatch(reason, /a physical or credential step|Local work is not parked|word for word|one per line/);
+    assert.ok(reason.split("\n")[0].length <= 150, reason);
   }
 });
 
@@ -99,8 +113,9 @@ test("a Next the model parks itself (not a PARK_NEXT match) is recorded parked w
 test("the block reason has the model close a park with the same plain Next, and that close is recorded parked and ends the run", () => {
   for (const given of [MODEL_PARKED, "Next 🔦 (retention): confirm the retention window with Sam."]) {
     const first = run({ message: `Done.\n\n${given}`, state: { ...ARMED, run: "/r", gen: 2 } });
-    assert.match(first.verdict.reason, /reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output/);
-    assert.doesNotMatch(first.verdict.reason, /end the turn now with no further output/);
+    assert.match(first.verdict.reason, /auto-fire park policy/);
+    assert.match(SAM_ARMED_CONTEXT, /reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output/);
+    assert.doesNotMatch(SAM_ARMED_CONTEXT, /end the turn now with no further output/);
     const closed = run({ message: MODEL_PARKED, state: first.state });
     assert.deepEqual([closed.verdict, closed.end], [null, "parked"]);
     assert.deepEqual(closed.endState.parked.map((p) => p.text), [MODEL_PARKED]);
@@ -238,7 +253,6 @@ test("case 1: Next 🔦 line blocks with a torch reason at any context size", ()
   assert.equal(verdict.decision, "block");
   assert.match(verdict.reason, /torch:torch/);
   assert.match(verdict.reason, /Next 🔦 \(migrate\)/);
-  assert.match(verdict.reason, /needs Sam \(a push, opening/);
   assert.deepEqual(state, { ...ARMED, count: 1, lastNext: "Next 🔦 (migrate): run the migration tests.", handoff: true });
 });
 
@@ -251,15 +265,14 @@ test("case 3: plain Next below the cut runs inline, no torch, even outside Wave"
   const { verdict, state } = run({ tokens: 149_999, canTorch: () => false });
   assert.match(verdict.reason, /inline/);
   assert.doesNotMatch(verdict.reason, /torch:torch/);
-  assert.match(verdict.reason, /needs Sam \(a push/);
   assert.equal(state.count, 1);
 });
 
-test("inline and torch block reasons tell the model not to wait for the configured name's go, except for a Next that needs them", () => {
+test("inline and torch block reasons name the configured user only as the one who can make a Next park", () => {
   const cfg = { ...CFG, user_name: "Alex" };
-  const goSentence = /Do not wait for Alex's go; the only exception is a Next that needs Alex, below\. /;
-  assert.match(run({ cfg, tokens: 149_999 }).verdict.reason, goSentence);
-  assert.match(run({ cfg, message: TORCH, state: ARMED }).verdict.reason, goSentence);
+  const parkClause = /unless the auto-fire park policy says it needs Alex\./;
+  assert.match(run({ cfg, tokens: 149_999 }).verdict.reason, parkClause);
+  assert.match(run({ cfg, message: TORCH, state: ARMED }).verdict.reason, parkClause);
 });
 
 test("park, verifyFirst and waveCheckFailed reasons do not carry the go sentence", () => {
@@ -270,15 +283,6 @@ test("park, verifyFirst and waveCheckFailed reasons do not carry the go sentence
   assert.match(verifyFirst, /Try it first/);
   assert.match(waveCheckFailed, /Wave check failed/);
   for (const reason of [park, verifyFirst, waveCheckFailed]) assert.doesNotMatch(reason, /'s go;/);
-});
-
-test("park, inline and torch reasons tell the closing Next line to stand even when other steps were parked earlier", () => {
-  const closing = /Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line\./;
-  const { verdict } = run({ message: "Pushed.\n\nNext: push main to GitLab.", state: ARMED });
-  assert.match(verdict.reason, /do NOT run it/);
-  assert.match(verdict.reason, closing);
-  assert.match(run({ tokens: 149_999 }).verdict.reason, closing);
-  assert.match(run({ message: TORCH, state: ARMED }).verdict.reason, closing);
 });
 
 test("omitted, undefined and null tokens count as below the cut", () => {
@@ -961,8 +965,7 @@ test("a Next that needs Sam is parked: blocked with a park reason, never run, ne
   const { verdict, state, end } = run({ message: "Done.\n\nNext: push main to GitLab.", state: ARMED });
   assert.equal(verdict.decision, "block");
   assert.match(verdict.reason, /do NOT run it/);
-  assert.match(verdict.reason, /Park it/);
-  assert.match(verdict.reason, /If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output\./);
+  assert.match(verdict.reason, /Park it per the auto-fire park policy/);
   assert.match(verdict.reason, /Next: push main to GitLab\./);
   assert.doesNotMatch(verdict.reason, /torch:torch|run this Next now/);
   assert.equal(end, null);
@@ -1237,6 +1240,13 @@ test("real run: inline case blocks once, dedupes, and persists chain state in th
   const files = readdirSync(join(s.cfg, "engram-autofire"));
   assert.equal(files.length, 1);
   assert.deepEqual(JSON.parse(readFileSync(join(s.cfg, "engram-autofire", files[0]), "utf8")), { ...FRESH, version: 2, session: "s1", count: 1, lastNext: "Next: run the migration tests." });
+});
+
+test("real run: a Stop that leaves pane state as it reads writes no state file", () => {
+  const s = scaffold();
+  const pane = { WAVETERM_BLOCKID: "blk-nowrite" };
+  assert.equal(hook(s, { last_assistant_message: "Done.", stop_hook_active: false }, pane), null);
+  assert.equal(existsSync(join(s.cfg, "engram-autofire")), false);
 });
 
 test("real run: a plain Next on an unreadable transcript is torched in an armed Wave pane, never held", () => {

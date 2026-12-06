@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { asksUserToCheck, decide, needsUser } from "../hooks/next-autofire.mjs";
 import { decideArm } from "../hooks/auto-torch-arm.mjs";
 import { policyOf } from "../hooks/autofire-patterns.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 import { autofireConfig, AUTOFIRE_DEFAULTS } from "../lib/autotorch.mjs";
 import { dashboardMessages, transcriptPath } from "../lib/chain-log.mjs";
 
@@ -31,15 +32,20 @@ const TODAY_NEEDS_SAM =
   "Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
   "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.";
 
-test("configured as Sam, every emitted reason is today's text byte for byte", () => {
+test("configured as Sam, the armed context carries today's park policy byte for byte, once", () => {
+  const armed = armedContext(policyOf({ ...BASE_CFG, ...SAM }));
+  assert.equal(armed.split(TODAY_NEEDS_SAM).length, 2);
+  assert.ok(armed.startsWith("Next auto-fire is armed in this pane."));
+  assert.ok(armed.endsWith(`The arm carries across its own handoffs and ends with the run or when Sam says "auto torch off".`));
+});
+
+test("configured as Sam, every emitted reason is a short pointer to that policy", () => {
   const cfg = { ...BASE_CFG, ...SAM };
-  assert.equal(verdictFor({ message: TORCH_MESSAGE, cfg }).reason, `Next auto-fire: run the torch:torch skill on this Next now. Do not wait for Sam's go; the only exception is a Next that needs Sam, below. ${TODAY_NEEDS_SAM}\nNext 🔦 (migrate): run the migration tests.`);
-  assert.equal(verdictFor({ message: RUN_MESSAGE, cfg }).reason, `Next auto-fire: run this Next now, inline, in this session (no torch). Do not wait for Sam's go; the only exception is a Next that needs Sam, below. ${TODAY_NEEDS_SAM}\nNext: run the migration tests.`);
+  assert.equal(verdictFor({ message: TORCH_MESSAGE, cfg }).reason, "Next auto-fire: run the torch:torch skill on this Next now, unless the auto-fire park policy says it needs Sam.\nNext 🔦 (migrate): run the migration tests.");
+  assert.equal(verdictFor({ message: RUN_MESSAGE, cfg }).reason, "Next auto-fire: run this Next now, inline (no torch), unless the auto-fire park policy says it needs Sam.\nNext: run the migration tests.");
   assert.equal(
     verdictFor({ message: PARK_MESSAGE, cfg }).reason,
-    "Next auto-fire: this Next needs Sam, so do NOT run it. Park it. Finish every other in-scope step that is unblocked and does not need Sam, " +
-    "skipping steps that depend on the parked one. Then make your last line the parked step as a plain `Next:` line, even if you parked other steps earlier, and list those other parked steps above it, one per line. " +
-    "If nothing else is unblocked, reply with only that same step as a plain `Next:` line, word for word; never end the turn with no output.\nNext: push the branch.",
+    "Next auto-fire: this Next needs Sam, so do NOT run it. Park it per the auto-fire park policy.\nNext: push the branch.",
   );
   assert.equal(
     verdictFor({ message: VERIFY_MESSAGE, cfg, state: ARMED, stopHookActive: false }).reason,
@@ -61,15 +67,17 @@ test("with no name configured, every emitted reason names the generic user, uses
     assert.doesNotMatch(reason, /\b(he|him|his|she|her|hers)\b/i);
     assert.doesNotMatch(reason, new RegExp(SAM.user_name));
   }
-  assert.match(reasons[0], /If this Next needs the user \(a push.*only they can do, or a choice in their domain.*or their requirements conflicting\)/);
+  const armed = armedContext(policyOf(BASE_CFG));
+  assert.match(armed, /If this Next needs the user \(a push.*only they can do, or a choice in their domain.*or their requirements conflicting\)/);
+  assert.doesNotMatch(armed, /\b(he|him|his|she|her|hers)\b/i);
   assert.match(reasons[3], /asks the user to check or verify something/);
   assert.match(reasons[3], /everything else the user must do/);
 });
 
-test("the name in a block reason is whatever is configured", () => {
-  const reason = verdictFor({ message: PARK_MESSAGE, cfg: { ...BASE_CFG, user_name: "Alex", user_subject_pronoun: "she", user_possessive_pronoun: "her" } }).reason;
-  assert.match(reason, /this Next needs Alex, so do NOT run it/);
-  assert.match(reason, /does not need Alex, skipping/);
+test("the name in a block reason and in the armed context is whatever is configured", () => {
+  const cfg = { ...BASE_CFG, user_name: "Alex", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
+  assert.match(verdictFor({ message: PARK_MESSAGE, cfg }).reason, /this Next needs Alex, so do NOT run it/);
+  assert.match(armedContext(policyOf(cfg)), /does not need Alex, skipping/);
 });
 
 test("asksUserToCheck matches the configured name and you, and not the default or another name", () => {
@@ -271,7 +279,7 @@ test("an invalid name or pronoun falls back to the generic default", () => {
     const reason = reasonFor({ user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad });
     assert.match(reason, /this Next needs the user, so do NOT run it/, String(bad));
     assert.doesNotMatch(reason, /null|undefined|needs\s*,/, String(bad));
-    const torch = verdictFor({ message: TORCH_MESSAGE, cfg: { ...BASE_CFG, user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad } }).reason;
+    const torch = armedContext(policyOf({ user_name: bad, user_subject_pronoun: bad, user_possessive_pronoun: bad }));
     assert.match(torch, /only they can do, or a choice in their domain/, String(bad));
     assert.equal(asksUserToCheck("Next: , check the logs", { user_name: bad }), false, String(bad));
   }

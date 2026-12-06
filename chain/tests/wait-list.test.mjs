@@ -1,13 +1,13 @@
 // Both runners read their waiting acts from lib/wait-list.mjs. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, needsUser } from "../hooks/next-autofire.mjs";
+import { needsUser } from "../hooks/next-autofire.mjs";
 import { policyOf } from "../hooks/autofire-patterns.mjs";
 import { AUTOFIRE_DEFAULTS } from "../lib/autotorch.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 import { claudeArgs, contractText } from "../lib/chain-supervisor.mjs";
 import { IN_PANE_PARK_LISTS, WAITING_ACTS, inPaneWaitingActsText, HEADLESS_DENY_LIST, HEADLESS_NEVER_ASK, PARKED_HEADING, headlessWaitingActsLine, HEADLESS_NO_STASH_LINE } from "../lib/wait-list.mjs";
 
-const ARMED = { count: 0, lastNext: null, handoff: false, armed: true, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null };
 
 test("the in-pane park lists are the autofire defaults and the policy a bare config gets", () => {
   for (const [key, list] of Object.entries(IN_PANE_PARK_LISTS)) {
@@ -23,9 +23,8 @@ test("needsUser parks on the words wait-list.mjs holds", () => {
   }
 });
 
-test("the in-pane block reason carries the waiting-acts text from wait-list.mjs", () => {
-  const verdict = decide({ message: "Done.\n\nNext: run the migration tests.", env: {}, cfg: { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true }, state: ARMED, stopHookActive: true, tokens: 1000, canTorch: () => true, pendingAuto: false }).verdict;
-  assert.ok(verdict.reason.includes(inPaneWaitingActsText(policyOf({}))));
+test("the armed context carries the waiting-acts text from wait-list.mjs", () => {
+  assert.ok(armedContext(policyOf({})).includes(inPaneWaitingActsText(policyOf({}))));
 });
 
 test("claude is launched with exactly wait-list.mjs's headless deny list", () => {

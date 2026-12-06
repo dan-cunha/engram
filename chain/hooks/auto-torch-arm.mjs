@@ -6,10 +6,10 @@ import { readFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { paneKey, PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
 import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession } from "../lib/autotorch-state.mjs";
-import { endRunSilently, autofireConfig, cleanText } from "../lib/autotorch.mjs";
+import { endRunSilently, autofireConfig } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf, armPatterns } from "./autofire-patterns.mjs";
-import { armedContext, DEFAULT_USER_NAME } from "../lib/autofire-vocabulary.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 
 const ARMED_MESSAGE = "auto-torch armed";
 const GO = /^\s*go\s*$/i;
@@ -62,7 +62,7 @@ function main() {
       pruneStaleState(path);
     }
     if (ended) { try { endRunSilently(ended, "disarmed"); } catch {} }
-    if (message) console.log(JSON.stringify({ systemMessage: message, ...(message === ARMED_MESSAGE && { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: armedContext(cleanText(cfg.user_name, DEFAULT_USER_NAME)) } }) }));
+    if (message) console.log(JSON.stringify({ systemMessage: message, ...(message === ARMED_MESSAGE && { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: armedContext(policyOf(cfg)) } }) }));
   } catch {}
 }
 

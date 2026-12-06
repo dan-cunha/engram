@@ -5,9 +5,10 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { paneKey } from "../lib/pane-pending.mjs";
 import { claimPended, statePath, readState, writeState, isNestedSession, sessionIdentity, NESTED_MARKER } from "../lib/autotorch-state.mjs";
-import { endRunSilently, autofireConfig, cleanText } from "../lib/autotorch.mjs";
+import { endRunSilently, autofireConfig } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
-import { armedContext, DEFAULT_USER_NAME } from "../lib/autofire-vocabulary.mjs";
+import { policyOf } from "./autofire-patterns.mjs";
+import { armedContext } from "../lib/autofire-vocabulary.mjs";
 
 function armFromPane({ source, env, sessionId, cwd, maxChain }) {
   if (source !== "clear") return null;
@@ -37,7 +38,7 @@ function armedPaneOnCompact({ env, source, sessionId, cfg }) {
   return readState(statePath(env, sessionId)).armed === true;
 }
 
-const armedHookOutput = (cfg) => ({ hookEventName: "SessionStart", additionalContext: armedContext(cleanText(cfg.user_name, DEFAULT_USER_NAME)) });
+const armedHookOutput = (cfg) => ({ hookEventName: "SessionStart", additionalContext: armedContext(policyOf(cfg)) });
 
 function disarmFreshSession({ env, source, sessionId, cfg }) {
   if (paneStateIgnored({ env, sessionId, cfg })) return;

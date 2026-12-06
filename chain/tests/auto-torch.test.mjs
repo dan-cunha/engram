@@ -12,6 +12,7 @@ import { readParked } from "../lib/run-layout.mjs";
 import { autotorchRoot } from "../lib/autotorch-layout.mjs";
 import { readState, writeState, pruneStaleState, STATE_RETENTION_MS } from "../lib/autotorch-state.mjs";
 import { armedContext } from "../lib/autofire-vocabulary.mjs";
+import { policyOf } from "../hooks/autofire-patterns.mjs";
 import { transcriptPath } from "../lib/chain-log.mjs";
 import { listRuns, runSummary, generationSummaries, generationState, runState } from "../lib/chain-runs.mjs";
 import { stopRun, clearRun } from "../lib/chain-supervisor.mjs";
@@ -1198,7 +1199,15 @@ test("the two SessionStart hooks give the same outcome for a /clear that has no 
   assert.deepEqual([claimFirst.state.armed, claimFirst.run, claimFirst.state.pended], [false, null, null]);
 });
 
-const armedText = (name) => `Next auto-fire is armed in this pane. When your final message ends in a \`Next:\` line, the Stop hook may block the stop and ask you to run it: run it then without waiting for ${name}'s go, inline for a plain \`Next:\` and through \`torch:torch\` for a \`Next 🔦\` line. When the hook says that Next needs ${name}, do not run it; follow the hook's park instructions. Outward acts still park. The arm carries across its own handoffs and ends with the run or when ${name} says "auto torch off".`;
+const armedText = (name) => armedContext({ ...policyOf({}), user_name: name });
+
+test("the armed text names the user, holds the park policy once and does not leak another name", () => {
+  const text = armedText("Sam");
+  assert.match(text, /^Next auto-fire is armed in this pane\. When your final message ends in a `Next:` line/);
+  assert.match(text, /without waiting for Sam's go, inline for a plain `Next:` and through `torch:torch` for a `Next 🔦` line\./);
+  assert.equal(text.split("If this Next needs Sam (").length, 2);
+  assert.match(text, /The arm carries across its own handoffs and ends with the run or when Sam says "auto torch off"\.$/);
+});
 
 test("the arming prompt gives the model the armed text with the configured name; an off or unarmed prompt gives it nothing", () => {
   const unnamed = scaffold();
@@ -1229,8 +1238,7 @@ test("a blank, padded or non-string user name is cleaned before it reaches the a
 });
 
 test("a name with replacement patterns reaches the armed text verbatim", () => {
-  assert.equal(armedContext("A$&B"), armedText("A$&B"));
-  assert.equal(armedContext("$$"), armedText("$$"));
+  for (const user_name of ["A$&B", "$$"]) assert.ok(armedContext({ ...policyOf({}), user_name }).includes(`waiting for ${user_name}'s go`));
 });
 
 test("a /compact in an armed pane gives the model the armed text again and leaves pane state alone; an unarmed pane gets nothing", () => {
