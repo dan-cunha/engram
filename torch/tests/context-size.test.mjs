@@ -1,7 +1,7 @@
 // hooks/context-size.mjs: silent under the cut, one pause line at or over it, at most once per user prompt.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, symlinkSync, rmSync, existsSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
+import { mkdtempSync, writeFileSync, symlinkSync, rmSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -35,10 +35,8 @@ const STATE = tempDir("torch-ctx-state-");
 
 function hookEnv(overrides = {}) {
   const env = { ...process.env };
-  for (const name of ["PAUSE_TOKENS", "STATE_DIR"]) {
-    delete env[`TORCH_${name}`];
-    delete env[`LANE_${name}`];
-  }
+  delete env.TORCH_PAUSE_TOKENS;
+  delete env.TORCH_STATE_DIR;
   return { ...env, ...overrides };
 }
 
@@ -129,22 +127,13 @@ test("defaults to a 150k cut when no pause-token variable is set", () => {
   assert.match(out.hookSpecificOutput.additionalContext, /pause cut 150k/);
 });
 
-test("TORCH_PAUSE_TOKENS and TORCH_STATE_DIR take precedence over the LANE_ names", () => {
-  const p = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 70000 })]);
-  const laneState = tempDir("torch-ctx-lane-state-");
-  const env = hookEnv({ TORCH_PAUSE_TOKENS: "60000", TORCH_STATE_DIR: STATE, LANE_PAUSE_TOKENS: "900000", LANE_STATE_DIR: laneState });
-  const input = JSON.stringify({ transcript_path: p, session_id: "s-prec", hook_event_name: "UserPromptSubmit" });
-  const out = JSON.parse(execFileSync("node", [HOOK], { input, encoding: "utf8", env }));
-  assert.match(out.hookSpecificOutput.additionalContext, /pause cut 60k/);
-  assert.equal(existsSync(join(STATE, "torch-context-size-s-prec")), true);
-  assert.equal(existsSync(join(laneState, "torch-context-size-s-prec")), false);
-});
-
-test("an invalid TORCH_PAUSE_TOKENS falls through to a valid LANE_PAUSE_TOKENS", () => {
+test("an invalid TORCH_PAUSE_TOKENS falls back to the default cut", () => {
   const p = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 125000 })]);
-  const env = hookEnv({ TORCH_PAUSE_TOKENS: "120k", LANE_PAUSE_TOKENS: "120000", TORCH_STATE_DIR: STATE });
-  const out = JSON.parse(execFileSync("node", [HOOK], { input: JSON.stringify({ transcript_path: p }), encoding: "utf8", env }));
-  assert.match(out.hookSpecificOutput.additionalContext, /pause cut 120k/);
+  const env = hookEnv({ TORCH_PAUSE_TOKENS: "120k", TORCH_STATE_DIR: STATE });
+  assert.equal(execFileSync("node", [HOOK], { input: JSON.stringify({ transcript_path: p }), encoding: "utf8", env }), "");
+  const q = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 151000 })]);
+  const out = JSON.parse(execFileSync("node", [HOOK], { input: JSON.stringify({ transcript_path: q }), encoding: "utf8", env }));
+  assert.match(out.hookSpecificOutput.additionalContext, /pause cut 150k/);
 });
 
 test("runs main when invoked through a symlink to the hook", () => {

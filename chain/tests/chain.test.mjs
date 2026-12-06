@@ -141,7 +141,7 @@ test("new writes run.json, contract.md with the run dir substituted, tools/, and
   assert.equal(run.check, "true");
   assert.equal(run.cwd, w.proj);
   assert.equal(run.origin_session, "origin-sess");
-  assert.deepEqual(Object.keys(run.budgets), ["gen_wall_clock_hours"]);
+  assert.deepEqual(run.budgets, { gen_wall_clock_hours: 3, max_gens: 10 });
   assert.equal(readFileSync(join(runDir, "contract.md"), "utf8"), contractText(runDir));
   assert.match(readFileSync(join(runDir, "contract.md"), "utf8"), new RegExp(`under \`${runDir}/tools/\``));
   assert.ok(existsSync(join(runDir, "tools")));
@@ -155,6 +155,16 @@ test("chain new --max-gens records a per-run generation cap and refuses a non-po
   assert.equal(readRun(runDir).budgets.max_gens, 3);
   assert.equal(runSettings(readRun(runDir)).max_gens, 3);
   for (const bad of [0, -1, 1.5, NaN]) assert.throws(() => newRun({ goal: "Done when: x", maxGens: bad, cwd: w.proj }), /--max-gens/);
+  done(w);
+});
+
+test("chain new --max-cost records an optional dollar budget, absent by default, and refuses a non-positive one", () => {
+  const w = world();
+  const withBudget = newRun({ goal: "Done when: x", torchBody: "# o\n\n## Next   go", maxCost: 2.5, cwd: w.proj });
+  assert.equal(readRun(withBudget).budgets.max_cost_usd, 2.5);
+  const without = newRun({ goal: "Done when: x", torchBody: "# o\n\n## Next   go", cwd: w.proj });
+  assert.equal("max_cost_usd" in readRun(without).budgets, false);
+  for (const bad of [0, -1, NaN, Infinity]) assert.throws(() => newRun({ goal: "Done when: x", maxCost: bad, cwd: w.proj }), /--max-cost/);
   done(w);
 });
 
@@ -1171,21 +1181,17 @@ test("the review block follows the condition, inline and in the pointer fallback
   assert.doesNotMatch(buildPrompt({ ...base, reviewStalledGens: 0, torch: "# g" }), /Review generation/);
 });
 
-test("a stalled chain reviews after stall_review_gens, marks the run dir, restarts the count, and notifies once at stall_notify_gens", async () => {
+test("a stalled chain reviews after stall_review_gens, marks the run dir, and the review does not count toward the stop at three stalled generations", async () => {
   const w = world();
   const runDir = startRun(w);
-  for (const k of [1, 2, 3, 4]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), MOVED_NONE.replace("go", `go ${k}`)), out: [result(0.1)] });
-  call(w, 5, { sh: `touch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
+  for (const k of [1, 2, 3, 4, 5]) call(w, k, { sh: heredoc(join(runDir, `gen-${k}.torch.md`), MOVED_NONE.replace("go", `go ${k}`)), out: [result(0.1)] });
   const h = harness();
-  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "done", generations: 5 });
-  const reviewed = [1, 2, 3, 4, 5].map((k) => /Review generation/.test(promptOf(w, k)));
-  assert.deepEqual(reviewed, [false, false, true, false, false]);
+  assert.deepEqual(await runChain(runDir, h.opts), { outcome: "stalled", generations: 4 });
+  const reviewed = [1, 2, 3, 4].map((k) => /Review generation/.test(promptOf(w, k)));
+  assert.deepEqual(reviewed, [false, false, true, false]);
   assert.match(promptOf(w, 3), /no Done-when clause has moved for 2 generations/);
   assert.ok(existsSync(join(runDir, "gen-3.review")));
-  assert.ok(!existsSync(join(runDir, "gen-4.review")));
   assert.ok(h.logs.some((l) => /generation 3 is a review generation: no Done-when clause moved for 2 generations/.test(l)));
-  const stalledTells = h.tells.filter((t) => /chain stalled/.test(t));
-  assert.deepEqual(stalledTells, [`chain stalled: no Done-when clause moved for 4 generations (${runDir})`]);
   done(w);
 });
 

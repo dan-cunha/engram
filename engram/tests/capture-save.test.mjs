@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, symlinkSync, lstatSync, chmodSync, statSync, linkSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -137,4 +137,56 @@ test("an existing .engram ignore line and the global store leave .gitignore unch
   rmSync(join(s.proj, ".gitignore"));
   assert.equal(save(s, ["--scope", "global", "--name", "g"], "Global fact.").status, 0);
   assert.ok(!existsSync(join(s.proj, ".gitignore")));
+}));
+
+test("saving and replacing leave only the record and INDEX.md in the store", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  assert.equal(save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.").status, 0);
+  assert.deepEqual(readdirSync(s.projectStore).sort(), ["INDEX.md", "a.md"]);
+  assert.equal(read(join(s.projectStore, "a.md")), "---\nname: a\n---\nSecond.\n");
+}));
+
+test("a failed rename removes the temp file", withScaffold((s) => {
+  mkdirSync(join(s.projectStore, "a.md"), { recursive: true });
+  const r = save(s, ["--scope", "project", "--name", "a", "--replace"], "Fact.");
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(readdirSync(s.projectStore).filter((name) => name.endsWith(".tmp")), []);
+}));
+
+test("replacing a symlinked record writes through to its target", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  const target = join(s.base, "target.md");
+  writeFileSync(target, "---\nname: a\n---\nFirst.\n");
+  rmSync(join(s.projectStore, "a.md"));
+  symlinkSync(target, join(s.projectStore, "a.md"));
+  assert.equal(save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.").status, 0);
+  assert.ok(lstatSync(join(s.projectStore, "a.md")).isSymbolicLink());
+  assert.equal(read(target), "---\nname: a\n---\nSecond.\n");
+}));
+
+test("replacing a hard-linked record updates the other link", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  const other = join(s.base, "other.md");
+  linkSync(join(s.projectStore, "a.md"), other);
+  assert.equal(save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.").status, 0);
+  assert.equal(read(other), "---\nname: a\n---\nSecond.\n");
+}));
+
+test("replacing a record keeps its file mode", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  chmodSync(join(s.projectStore, "a.md"), 0o600);
+  assert.equal(save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.").status, 0);
+  assert.equal(statSync(join(s.projectStore, "a.md")).mode & 0o777, 0o600);
+}));
+
+test("a failed replace leaves the old record intact", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "First.").status, 0);
+  chmodSync(s.projectStore, 0o500);
+  try {
+    const r = save(s, ["--scope", "project", "--name", "a", "--replace"], "Second.");
+    assert.notEqual(r.status, 0);
+  } finally {
+    chmodSync(s.projectStore, 0o700);
+  }
+  assert.equal(read(join(s.projectStore, "a.md")), "---\nname: a\n---\nFirst.\n");
 }));

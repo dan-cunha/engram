@@ -113,25 +113,24 @@ function withUserName(name, body) {
   }
 }
 
-test("unwrap reads the dashboard sender and its earlier name, and nothing else", () => withUserName("Sam", () => {
+test("unwrap reads the dashboard sender and the default-name legacy form, and nothing else", () => withUserName("Sam", () => {
   const msg = (name) => `<cross-session-message from-name="${name}">\nhi\n</cross-session-message>`;
   assert.equal(unwrap(msg("engram dashboard")), "hi");
-  assert.equal(unwrap(msg("Dan (engram dashboard)")), "hi");
+  assert.equal(unwrap(msg("the user (engram dashboard)")), "hi");
   assert.equal(unwrap(msg("other-repo-66")), null);
   assert.equal(unwrap(undefined), null);
 }));
 
-test("unwrap keeps the earlier sender name fixed and also reads the configured user name's form", () => {
+test("unwrap reads the default-name legacy form and the configured user name's form", () => {
   const msg = (name) => `<cross-session-message from-name="${name}">\nhi\n</cross-session-message>`;
   withUserName(null, () => {
-    assert.equal(unwrap(msg("Dan (engram dashboard)")), "hi");
+    assert.deepEqual(legacySenderNames(process.cwd()), ["the user (engram dashboard)"]);
     assert.equal(unwrap(msg("the user (engram dashboard)"), legacySenderNames(process.cwd())), "hi");
-    assert.equal(unwrap(msg("Dan (engram dashboard)"), legacySenderNames(process.cwd())), "hi");
   });
   withUserName("Dana (QA)", () => {
     const legacy = legacySenderNames(process.cwd());
     assert.equal(unwrap(msg("Dana (QA) (engram dashboard)"), legacy), "hi");
-    assert.equal(unwrap(msg("Dan (engram dashboard)"), legacy), "hi");
+    assert.equal(unwrap(msg("the user (engram dashboard)"), legacy), "hi");
     assert.equal(unwrap(msg("Dana (QA) (engram dashboard)")), null);
     assert.equal(unwrap(msg("Someone (engram dashboard)"), legacy), null);
   });

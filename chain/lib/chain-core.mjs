@@ -17,7 +17,6 @@ export const CHAIN_DEFAULTS = deepFreeze({
   retries_per_gen: 3,
   notify_every_gens: 5,
   stall_review_gens: 2,
-  stall_notify_gens: 4,
   free_disk_floor_gb: 15,
   exclusive_processes: [],
   contract_extra: [],
