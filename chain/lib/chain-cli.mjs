@@ -111,7 +111,7 @@ export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = 
     if (bad.length) throw new ChainError(`${prog} ${sub}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}`);
     if (sub === "new") {
       const str = (v) => (typeof v === "string" ? v : undefined);
-      console.log(newRun({ goal: str(flags.goal), name: str(flags.name), check: str(flags.check), torch: str(flags.torch), noMcp: flags["no-mcp"] === true, maxGens: flags["max-gens"] === undefined ? null : Number(str(flags["max-gens"]) ?? NaN), cwd }));
+      console.log(newRun({ goal: str(flags.goal), name: str(flags.name), check: str(flags.check), torch: str(flags.torch), noMcp: flags["no-mcp"] === true, maxGens: flags["max-gens"] === undefined ? null : Number(str(flags["max-gens"]) ?? NaN), maxCost: flags["max-cost"] === undefined ? null : Number(str(flags["max-cost"]) ?? NaN), cwd }));
       return 0;
     }
     if (sub === "start") return await cmdStart(flags, pos, cwd, prog);

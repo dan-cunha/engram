@@ -16,10 +16,10 @@ import {
   reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes,
 } from "./run-layout.mjs";
 import { ChainError, generationName, readChildPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
-import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext } from "./chain-torch.mjs";
+import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext, isStalledTorch } from "./chain-torch.mjs";
 import { notify } from "./chain-notify.mjs";
 import { autofireSection } from "./autotorch.mjs";
-import { costSoFar } from "./chain-log.mjs";
+import { costSoFar, attemptsOf } from "./chain-log.mjs";
 import { runState } from "./chain-runs.mjs";
 import { HEADLESS_DENY_LIST, HEADLESS_NEVER_ASK, PARKED_HEADING, headlessWaitingActsLine, HEADLESS_NO_STASH_LINE } from "./wait-list.mjs";
 
@@ -28,6 +28,8 @@ const HOOK_PATH = resolve(HERE, "..", "hooks", "chain-stop.mjs");
 const CUT_HOOK_PATH = resolve(HERE, "..", "hooks", "chain-cut.mjs");
 const CLI_PATH = join(HERE, "cli.mjs");
 
+export const DEFAULT_MAX_GENS = 10;
+export const STALL_STOP_GENS = 3;
 const GOAL_ARG_LIMIT = 4000;
 const TELL_NEXT_CHARS = 80;
 const RETRY_WAITS_MS = [30_000, 120_000, 480_000];
@@ -68,9 +70,10 @@ function torchFromSource(source, cwd) {
   return stash.body.trim();
 }
 
-export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
+export function newRun({ goal, check, name, torch, torchBody, noMcp = false, maxGens = null, maxCost = null, cwd = process.cwd(), originSession = process.env.CLAUDE_CODE_SESSION_ID || null }) {
   if (!goal || typeof goal !== "string") throw new ChainError('engram chain new: --goal "Done when: <condition>" is required');
   if (maxGens !== null && !(Number.isInteger(maxGens) && maxGens > 0)) throw new ChainError("engram chain new: --max-gens takes a positive whole number");
+  if (maxCost !== null && !(typeof maxCost === "number" && Number.isFinite(maxCost) && maxCost > 0)) throw new ChainError("engram chain new: --max-cost takes a positive number of dollars");
   const defaults = chainConfig(cwd);
   const body = torchBody ?? (torch ? torchFromSource(torch, cwd) : null);
   const runDir = createRunDir(cwd);
@@ -84,7 +87,8 @@ export function newRun({ goal, check, name, torch, torchBody, noMcp = false, max
     started: new Date().toISOString(),
     budgets: {
       gen_wall_clock_hours: defaults.gen_wall_clock_hours,
-      ...(maxGens ? { max_gens: maxGens } : {}),
+      max_gens: maxGens ?? DEFAULT_MAX_GENS,
+      ...(maxCost ? { max_cost_usd: maxCost } : {}),
     },
     origin_session: originSession,
   });
@@ -352,9 +356,14 @@ function runCheck(run) {
   return { code: r.status ?? 1, output: `${r.stdout || ""}${r.stderr || ""}` };
 }
 
-export function doneRecord(torch, n) {
+export function doneRecord(torch, n, checked = true) {
   if (!torch) return torch;
-  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, Done-when check passed; record only, nothing to resume`);
+  const verdict = checked ? "Done-when check passed" : "Done-when unchecked, declared done by the generation (no --check)";
+  return torch.replace(/^##\s+Next\b.*$/m, `## Next   none — chain done at generation ${n}, ${verdict}; record only, nothing to resume`);
+}
+
+function generationsWithoutCost(runDir) {
+  return logIndexes(runDir).filter((n) => attemptsOf(runDir, n).every((a) => a.cost == null));
 }
 
 export const pendingPath = (runDir) => join(runDir, "notes", "pending.md");
@@ -468,11 +477,36 @@ export async function runChain(runDir, opts = {}) {
       }
     }
 
+    const maxGens = settings.max_gens || DEFAULT_MAX_GENS;
+    const maxCost = settings.max_cost_usd > 0 ? settings.max_cost_usd : null;
+    let stalledGens = stallCounts(runDir, n).stalled;
+
+    const costGapClause = () => {
+      if (maxCost === null) return "";
+      const gaps = generationsWithoutCost(runDir);
+      return gaps.length ? `; the $${maxCost} cost budget could not count generation${gaps.length > 1 ? "s" : ""} ${gaps.join(", ")}: cost unavailable` : "";
+    };
+
+    const boundReached = () => {
+      if (stalledGens >= STALL_STOP_GENS) return { outcome: "stalled", prefix: "chain stalled", reason: `stalled, ${stalledGens} generations in a row moved nothing` };
+      const spent = costSoFar(runDir);
+      if (maxCost !== null && spent >= maxCost) return { outcome: "budget-reached", prefix: "chain budget reached", reason: `budget reached, $${spent.toFixed(2)} spent of the $${maxCost} cost budget` };
+      return null;
+    };
+
+    const stopForBound = (bound, gen) => {
+      stashFor(runDir, run, bound.prefix, newestTorch(runDir)?.body);
+      const reason = `${bound.reason}${costGapClause()}`;
+      tell(`${prog} stopped at generation ${gen}: ${reason} (${runDir})`);
+      emit("fatal", { gen, message: `chain stopped at generation ${gen}: ${reason}; torch stashed` });
+      return { outcome: bound.outcome, generations: gen };
+    };
+
     for (;;) {
-      if (settings.max_gens && n > settings.max_gens) {
+      if (n > maxGens) {
         stashFor(runDir, run, "chain capped", newestTorch(runDir)?.body);
-        tell(`${prog} capped: ${settings.max_gens} generations ran without DONE (${runDir})`);
-        emit("capped", { maxGens: settings.max_gens });
+        tell(`${prog} capped: ${maxGens} generations ran without DONE${costGapClause()} (${runDir})`);
+        emit("capped", { maxGens });
         return { outcome: "capped", generations: n - 1 };
       }
       const seen = await runOneGeneration();
@@ -492,6 +526,9 @@ export async function runChain(runDir, opts = {}) {
         if (n % settings.notify_every_gens === 0) tell(`${prog}: generation ${n} handed off, $${costSoFar(runDir).toFixed(2)} spent`);
         const stalled = stallCounts(runDir, n + 1).stalled;
         if (stalled === settings.stall_notify_gens) tell(`${prog} stalled: no Done-when clause moved for ${stalled} generations (${runDir})`);
+        stalledGens = isStalledTorch(seen.body) ? stalledGens + 1 : 0;
+        const bound = boundReached();
+        if (bound) return stopForBound(bound, n);
         n += 1;
         checkFailure = null;
         continue;
@@ -512,14 +549,17 @@ export async function runChain(runDir, opts = {}) {
       if (seen.kind === "done") {
         const verdict = run.check ? runCheck(run) : { code: 0, output: "" };
         if (verdict.code === 0) {
-          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n), "chain-done", true);
-          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${pendingNote(pendingItems(runDir))}`);
+          stashFor(runDir, run, "chain done", doneRecord(newestTorch(runDir)?.body, n, Boolean(run.check)), "chain-done", true);
+          tell(`${prog} done after ${n} generations, $${costSoFar(runDir).toFixed(2)} spent${run.check ? "" : ", Done-when unchecked"}${pendingNote(pendingItems(runDir))}`);
           emit("done", { gen: n, checked: Boolean(run.check) });
           return { outcome: "done", generations: n };
         }
         emit("check-failed", { gen: n, code: verdict.code });
         clearDone(runDir);
         checkFailure = verdict;
+        stalledGens += 1;
+        const bound = boundReached();
+        if (bound) return stopForBound(bound, n);
         n += 1;
         continue;
       }

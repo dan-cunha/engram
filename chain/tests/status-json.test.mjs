@@ -47,7 +47,7 @@ test("status --json <run>: summary, live and generations carry the dashboard's f
   assert.deepEqual(Object.keys(body), ["summary", "limits", "live", "generations"]);
   assert.deepEqual(shape(body.summary), SUMMARY_SHAPE);
   assert.deepEqual(shape(body.live), LIVE_SHAPE);
-  assert.deepEqual(body.limits, { gen_wall_clock_hours: 3, max_gens: null });
+  assert.deepEqual(body.limits, { gen_wall_clock_hours: 3, max_gens: 10 });
   assert.deepEqual(body.generations.map(shape), [OPENER_GENERATION_SHAPE, FOLLOWING_GENERATION_SHAPE]);
   assert.equal(body.summary.dir, runDir);
   assert.equal(body.summary.check, "true");

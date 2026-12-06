@@ -1,5 +1,5 @@
 export const CHAIN_SUBCOMMANDS = {
-  new: { goal: "value", name: "value", check: "value", torch: "value", "no-mcp": "bool", "max-gens": "value" },
+  new: { goal: "value", name: "value", check: "value", torch: "value", "no-mcp": "bool", "max-gens": "value", "max-cost": "value" },
   start: { detach: "bool", cut: "value", worktree: "bool" },
   status: { json: "bool" },
   stop: {},
