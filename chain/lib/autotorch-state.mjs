@@ -1,5 +1,5 @@
 // Pane-keyed auto-torch state: arm, chain count, parked steps.
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { configDir } from "./paths.mjs";
@@ -70,6 +70,21 @@ export function writeState(path, state) {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ ...state, version: STATE_VERSION }));
   renameSync(tmp, path);
+}
+
+export const STATE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A file is only a candidate once it is idle and unarmed: an armed pane that goes unprompted keeps its file, and an unarmed one reads the same as no file.
+export function pruneStaleState(keepPath, now = Date.now()) {
+  let names;
+  try { names = readdirSync(dirname(keepPath)); } catch { return; }
+  for (const name of names) {
+    const path = join(dirname(keepPath), name);
+    if (!name.endsWith(".json") || path === keepPath) continue;
+    try {
+      if (now - statSync(path).mtimeMs > STATE_RETENTION_MS && !readState(path).armed) rmSync(path);
+    } catch {}
+  }
 }
 
 // The one place a handoff touches pane state on the new session's side: re-arm and mark the next prompt as the handoff `go`.
