@@ -264,6 +264,53 @@ test("only a command that writes into the store asks; reads and unrelated later 
   ]) assert.equal(decide(bash(command)), "ask", command);
 });
 
+test("a write the guard cannot trace to a path still asks when a store is named anywhere", () => {
+  for (const command of [
+    "cd .engram && echo x > config.json",
+    "cd .engram && echo x > note.md",
+    "cd ~/.claude/engram && cat > PENDING.md",
+    "cd ~/.claude; cd engram; rm config.json",
+    'echo x > "$HOME"/.claude/engram/config.json',
+    'echo x > "$PWD"/.engram/config.json',
+    "d=.engram; rm $d/config.json",
+    'for f in .engram/history/*; do rm "$f"; done',
+    "find .engram/history -type f | xargs rm",
+    "(cd .engram; rm config.json)",
+    "(cd .engram && rm config.json)",
+    "{ cd .engram; rm config.json; }",
+    "if cd .engram; then rm x; fi",
+    "python3 - <<EOF\np = '.engram/config.json'\nf = open(p, 'w')\nEOF",
+    "cp -t .engram/history a b",
+    "cp a .engram/config.json # note",
+    "echo x >| .engram/config.json",
+    "echo x >& .engram/log",
+    'echo "$(rm .engram/x)"',
+    'bash -c "rm .engram/x"',
+  ]) assert.equal(decide(bash(command)), "ask", command);
+  for (const command of [
+    "cd .engram && cp INDEX.md /tmp/x",
+    "pushd .engram; popd; rm /tmp/x",
+    "ls .engram && node -v",
+  ]) assert.equal(decide(bash(command)), null, command);
+  assert.equal(decide({ tool_name: "exec", tool_input: {
+    code: 'const r = await tools.exec_command({cmd: "cd /p && cp a.json .engram/config.json"});\nconsole.log(r.output);',
+  } }), "ask");
+});
+
+test("the ask reason for a command names records, stash and the unknowable correctly", () => {
+  assert.match(reasonOf(bash("cd .engram && rm note.md")), /memory records are saved/);
+  assert.match(reasonOf(bash("cd .engram/stash && rm x.md")), /torch stash/);
+  assert.doesNotMatch(reasonOf(bash("rm -rf .engram")), /not a memory record/);
+});
+
+test("an engram/torch command asks when no torch library can be found", async () => {
+  const empty = mkdtempSync(join(tmpdir(), "guard-no-torch-"));
+  try {
+    const { importHandoffCommands } = await import("../lib/torch-forward.mjs");
+    assert.equal((await importHandoffCommands({ env: {}, pluginRoot: empty, configHome: empty })).unloadable, true);
+  } finally { rmSync(empty, { recursive: true, force: true }); }
+});
+
 test("the ask reason names what is being written", () => {
   const stash = /torch stash/;
   assert.match(reasonOf(bash("engram stash --yes x")), stash);
@@ -487,7 +534,7 @@ test("record writes and other store writes carry different reasons", () => {
   assert.match(reasonFor(bash("echo hi > .engram/config.json")), /explicit gate/);
 });
 
-const SAVE_ARGS = "--scope project --name foo --type pref";
+const SAVE_ARGS = "--scope project --name foo";
 
 test("exactly one invocation of the capture skill's save.mjs passes on the shell tool paths", () => {
   for (const command of [
