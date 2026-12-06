@@ -1,6 +1,6 @@
 ---
 name: torch
-description: Shortcut for torch:prepare with the Next already decided: turns the `Next:` line of your last message into the torch's `## Next`. Use only when the user asks for a torch this turn ("torch", "torch it", /torch:torch), says go on a `Next 🔦` line (Lane's convention, if the Lane plugin is installed), or the chain plugin's Next auto-fire hook asks for it, if that plugin is installed (auto-fire is off until the user says "auto torch"; it asks nothing while unarmed, unless autofire.torch_requires_arm is false).
+description: torch:prepare with your last `Next:` line as the torch's Next. Use only when the user asks ("torch", "torch it", /torch:torch), says go on a `Next 🔦` line, or a chain hook asks for it. Needs a Next line or argument.
 argument-hint: "[goal] [stash] [next action override]"
 ---
 
@@ -32,7 +32,7 @@ Keep its nouns, ids, and paths exactly. Do not widen or narrow the scope.
 Load `torch:prepare` with the Skill tool and follow it end to end — draft, Where, traps, cap, inline emit, torch last — with the step-2 line as `## Next`. Write only the goal line and traps yourself.
 
 - **`goal` was in the arguments** → that is the user's literal "goal" this turn: prepare's goal mode fires without asking. Emit the `/goal` torch from `references/goal-mode.md`, with a `Done when:` condition that the step-2 Next reaches.
-- **`stash` was in the arguments** → that is the user's literal "stash" this turn: run prepare's stash step.
+- **`stash` was in the arguments** → run prepare's stash step.
 
 ## 4. Pend
 

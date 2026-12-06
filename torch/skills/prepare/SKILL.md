@@ -1,15 +1,28 @@
 ---
 name: prepare
-description: Distill this session into a torch — the barest-minimum handoff a cold session needs to resume. Use when wrapping up, before `/clear`, at a handoff point, or when the user says "prepare a torch", "make a handoff", "wrap this up", "hand off", "/torch:prepare". Say "goal" for a torch shaped as a `/goal` condition; a trap can be forked into its own standalone torch for a parallel session, or promoted, when the user asks. Every carried trap is audited each handoff and dropped unless it still earns its seat — no auto-promotion, no question asked. In-session only (the distill reads the transcript). Emits an inline torch to paste into the next session. Never stashes or saves memory unasked.
+description: Distill this session into a torch, the handoff a cold session resumes from. Use only when the user asks for a torch or handoff ("prepare a torch", "make a handoff", "hand off", /torch:prepare) or a chain hook asks for one. In-session only.
 ---
 
 # torch prepare
 
-Distill the session into a **torch**: the barest-minimum artifact a cold session needs to resume — forward-only, no history. In-session only. **Emit inline for paste-carry; nothing reaches disk without a gate** — the one exception is the pend step in `/torch:torch`.
+Distill the session into a **torch**: the barest-minimum artifact a cold session needs to resume — forward-only, no history. In-session only. Emit inline for paste-carry.
 
-When starting or running a chain (needs the chain plugin), the torch is written with the Write tool to the run-dir path the chain skill or chain hook names, and nothing is stashed. A generation's hand-off also carries `## Moved` and `## Beliefs` ([references/chain-mode.md](references/chain-mode.md)).
+## Order
 
-## Step 0 — `"${CLAUDE_PLUGIN_ROOT}/bin/torch" torch --draft`
+1. **Draft** — run `torch --draft`.
+2. **Inputs** — fold in the prior torch's `## Next`.
+3. **Write** the goal line and `## Next`; copy any `## Plan` step text verbatim.
+4. **Audit** the carried traps against that Next; add new ones.
+5. **State** — add `## State` only when a cold session would be wrong without it.
+6. **Measure** with `torch fit` when the draft's verdict says `measure`.
+7. **Stash** — only when the user's message this turn contains the word "stash".
+8. **Pend** — only under `/torch:torch`, which owns that step.
+9. **Confirm** in one line.
+10. **Emit** the torch as a fenced block, last in the message.
+
+Branches: goal mode reshapes step 10 ([Goal mode](#goal-mode)); a chain torch is written to a file in place of steps 7–10 ([Chain](#chain)); a promotion or fork the user asked for is routed before step 9 ([Promotion](#promotion--user-initiated-only)).
+
+## Draft — `"${CLAUDE_PLUGIN_ROOT}/bin/torch" torch --draft`
 
 Run it first, from the repo you worked in. It owns the deterministic half, so nothing below asks you to derive what it printed:
 
@@ -17,7 +30,7 @@ Run it first, from the repo you worked in. It owns the deterministic half, so no
 "${CLAUDE_PLUGIN_ROOT}/bin/torch" torch --draft            # --session <id|prefix> only outside Claude Code (inside it, $CLAUDE_CODE_SESSION_ID picks the transcript)
 ````
 
-**stdout** is the skeleton: `## Where`, the `## Plan` pointer, and the prior torch's traps **already carried forward and already incremented**. **stderr** carries one audit line per carried trap, `note:` lines, the plan file's headings verbatim, and how many of the 3500 characters are left.
+**stdout** is the skeleton: `## Where`, the `## Plan` pointer, and the prior torch's traps **already carried forward and already incremented**. **stderr** carries one audit line per carried trap, `note:` lines, the plan file's headings verbatim, and a last `fit:` line with the cap and how many characters of it are left.
 
 Never re-derive or overwrite a filled field from memory, and **never re-count a trap** — the draft read the count out of this session's transcript and bumped it. Each `note:` names a field it could not derive (no git repo, review lookup failed, no test command ran): fill that one by hand or drop it.
 
@@ -50,28 +63,6 @@ With a plan file in play, the plan pointer carries the position — no restateme
 
 Sections are a **ceiling, not a quota**. Target the lean end (~a few hundred tokens); a history-laden torch that re-narrates the session is the anti-example.
 
-## `## State` is off by default
-
-`Next` says what to do and `Where` says from what — between them, you-are-here is almost always implied, and a State line that restates them is the cheapest thing to cut. The draft does not print one.
-
-Add `## State` only when a cold session would be **wrong** without it: a half-applied change, a non-obvious position no pointer reaches. When you do add it, it is *you-are-here* phrased so the next session **re-derives** it (principle 6 — never cache derived status). Bad: `tests 18/18 green`. Good: `tests via node --test tests/*.test.mjs — last recorded 18/18, re-run to confirm`. Any concrete count, status, or "X is done" gets rewritten to a derive-via-X pointer. Cross-link durable records with `[[name]]`.
-
-## The cap — 3500 characters, measured, not estimated
-
-**Every torch is hard-capped at `config.prepare.max_torch_chars` (default 3500)** — per torch, not per prepare. It is a ceiling for the worst session, not a target.
-
-The draft's last stderr line says how much is left **and whether to measure**. Follow it: a `skip` verdict means the headroom (`config.prepare.fit_check_headroom_chars`, default 1200) is wider than any half you'd write, so `"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit` is a wasted call — emit. A `measure` verdict means the deterministic half already ate the budget:
-
-````
-"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit <<'TORCH'
-<the torch, exactly as it will be emitted>
-TORCH
-````
-
-Measure too when no draft ran, or when your half visibly overran the headroom the draft quoted. Exit 0 prints `fit: <n>/3500 chars — ok`. Exit 1 means over: **recompress and re-measure, never truncate** — a hard cut severs a section mid-line and the next session inherits a lie. Collapsing re-narration into pointers is where the bulk always is. Still over after one recompress? Follow the shed order in [references/cap.md](references/cap.md).
-
-`"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash` enforces the same cap and refuses an over-cap body, so a torch that fits inline also stashes.
-
 ## Traps — the only memory that crosses the boundary
 
 Each trap carries a **stable model-assigned id + a survival count**, inline and low-weight, e.g. `- [glob·N] tests via node --test tests/*.test.mjs — a bare dir arg mis-parses`.
@@ -87,29 +78,54 @@ A kept trap stays exactly as the draft printed it. A new trap goes in at `·0` w
 
 The **same counter on `## Next`** reads as **rot**, not promotion: a next-action deferred across several torches is a nudge that it's stuck, not something to persist.
 
-## Promotion — user-initiated only, never a question
+## `## State` is off by default
 
-Traps never auto-promote and never trigger a question, no matter how high the survival count climbs. Never propose promoting one, never use `AskUserQuestion` for this, never spontaneously flag a count as high. The confirm line's `dropped` list is what lets the user catch a drop worth promoting.
+`Next` says what to do and `Where` says from what — between them, you-are-here is almost always implied, and a State line that restates them is the cheapest thing to cut. The draft does not print one.
 
-When the user explicitly asks to promote or fork a trap, read **[references/promotion.md](references/promotion.md)** and route it, then drop it from `## Traps` the same turn.
+Add `## State` only when a cold session would be **wrong** without it: a half-applied change, a non-obvious position no pointer reaches. When you do add it, it is *you-are-here* phrased so the next session **re-derives** it. Bad: `tests 18/18 green`. Good: `tests via node --test tests/*.test.mjs — last recorded 18/18, re-run to confirm`. Any concrete count, status, or "X is done" gets rewritten to a derive-via-X pointer. Cross-link durable records with `[[name]]`.
 
-## Goal mode
+## The cap — measured, not estimated
 
-**Trigger = the literal word "goal" in the user's message this turn. Nothing else.** Not "what's the goal here", not a goal line you distilled yourself — their word, this turn. When it fires, read **[references/goal-mode.md](references/goal-mode.md)** and follow it instead of the emit rules below.
+**Every torch is hard-capped at `config.prepare.max_torch_chars`** — per torch, not per prepare. The draft's `fit:` line prints the live cap. It is a ceiling for the worst session, not a target.
 
-## Emit — inline text only, except the chain write above.
+That line says how much is left **and whether to measure**. Follow it: a `skip` verdict means the headroom (`config.prepare.fit_check_headroom_chars`, default 1200) is wider than any half you'd write, so `"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit` is a wasted call — emit. A `measure` verdict means the deterministic half already ate the budget:
 
-The torch is **text**. Print it as a fenced block in your reply for the user to copy/paste after `/clear` (the torch *is* the resume prompt). **That fenced block is the entire output of prepare.** Prepare calls **no tool to emit** — no `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash`, no `engram:capture` save, no file write outside the chain path — except the pend step in `/torch:torch`. (`"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit` is a measurement, not an emit.)
+````
+"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit <<'TORCH'
+<the torch, exactly as it will be emitted>
+TORCH
+````
 
-**A torch is always the last thing in its message — nothing follows it.** Not a question, not a tool call, not a closing remark, not a note about what you just promoted. It is the artifact the user scrolls back to, so anything printed after it pushes it out of reach. Every gate, edit, commit, and one-line confirmation happens *before* the fenced block. If new work turns up after a torch is emitted, the torch is stale: redo it and emit the new one last.
+Measure too when no draft ran, or when your half visibly overran the headroom the draft quoted. Exit 0 prints `fit: <n>/<cap> chars — ok`. Exit 1 means over: **recompress and re-measure, never truncate** — a hard cut severs a section mid-line and the next session inherits a lie. Collapsing re-narration into pointers is where the bulk always is. Still over after one recompress? Follow the shed order in [references/cap.md](references/cap.md).
+
+## Stash — only on the literal word "stash"
+
+Run `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash` in exactly one case: the user's message **this turn contains the word "stash"**. Every other torch reaches disk only through the chain write or `/torch:torch`'s pend.
+
+`"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash --yes "<body>"` — it refuses without `--yes`, and refuses a body over the cap. Title auto-derives from the `# <goal>` line (`--title`/`--name` to override). A stash is a light disk file under `<config>/torch/saved/<project folder>/`, counted (never titled) in the session-start open-threads line; `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume` lists stashes, and `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume <slug>` injects and atomically pops one.
+
+## Confirm — one line, before the torch
+
+Put it in the text above the fenced block. Report `stashed as <slug>` when the stash step ran. Note every trap the audit dropped (`dropped [id] — <which test it failed>`), any promotion that landed (`promoted [id] → <home>`), any trap forked (`forked [id] → torch <n>`), and anything the cap forced you to shed. Don't narrate the distillation.
+
+## Emit — a fenced block, last in the message
+
+The torch is **text**. Print it as a fenced block in your reply for the user to copy/paste after `/clear` (the torch *is* the resume prompt). **That fenced block is the entire output of prepare**, and emitting it calls no tool.
+
+**The message ends on the torch's closing fence.** It is the artifact the user scrolls back to, so anything printed after it pushes it out of reach. Every gate, edit, commit, tool call, and the confirm line happens *before* the fenced block. If new work turns up after a torch is emitted, the torch is stale: redo it and emit the new one last.
 
 **One torch per message** — `/copy` takes the whole reply, so a message carrying two cannot be copied into either. Forks are the only way to get more than one; the manifest rules for that case are in [references/promotion.md](references/promotion.md).
 
-**Stash trigger = the literal word "stash". Nothing else.** Run `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash` in exactly one case: the user's message **this turn contains the word "stash"**. Not "prepare a torch", not "make a handoff", not "for next session", not "save it", not "wrap this up". Only the word "stash".
+## Goal mode
 
-When it does fire, run it *before* the inline emit so the fenced block stays last: `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash --yes "<body>"` (it refuses without `--yes` — this exact mistake keeps happening). Title auto-derives from the `# <goal>` line (`--title`/`--name` to override). A stash is a light disk file under `<config>/torch/saved/<project folder>/`, counted (never titled) in the session-start open-threads line; `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume` lists stashes, and `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume <slug>` injects and atomically pops one.
+**Trigger: the user's own message this turn uses the literal word "goal" to ask for a goal torch.** When it fires, read **[references/goal-mode.md](references/goal-mode.md)** and follow it instead of the emit rules above.
 
-## Confirm — before the torch, never after it
+## Promotion — user-initiated only
 
-Confirm in one line, in the message that precedes or opens with it — never in a torch-only message. The torch was emitted inline (the default, and near-always the answer). Only report "stashed as `<slug>`" if the user said the word "stash" this turn and you ran `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash --yes`. Note every trap the audit dropped (`dropped [id] — <which test it failed>`), any promotion that landed (`promoted [id] → <home>`), any trap forked (`forked [id] → torch <n>`), and anything the cap forced you to shed. Don't narrate the distillation.
+A trap is promoted or forked only when the user explicitly asks, however high its survival count climbs. The confirm line's `dropped` list is what lets the user catch a drop worth promoting.
 
+When the user asks, read **[references/promotion.md](references/promotion.md)** and route it, then drop it from `## Traps` the same turn.
+
+## Chain
+
+When starting or running a chain (needs the chain plugin), the torch is written with the Write tool to the run-dir path the chain skill or chain hook names. A generation's hand-off also carries `## Moved` and `## Beliefs`.

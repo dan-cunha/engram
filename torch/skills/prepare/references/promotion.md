@@ -26,7 +26,7 @@ The arbiter routes *knowledge*. Some traps aren't knowledge: they're a loose end
 - Each torch carries its **own full `Where`**. Cross-references between torches — "see the main torch", "after the parent lands" — are banned; there is no ordering to lean on.
 - No fork's condition may depend on another torch completing. If it genuinely does, it isn't a fork — leave it as a trap on the parent.
 - If two torches touch the same repo, each names **its own branch or worktree**. If they'd genuinely share one working tree, that collision is a `## Traps` line in **both**.
-- The 3500 cap applies to each torch separately, and each stashes separately under its own `--name`.
+- The cap applies to each torch separately, and each stashes separately under its own `--name`.
 
 ## Emitting more than one torch
 

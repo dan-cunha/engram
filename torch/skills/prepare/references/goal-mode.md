@@ -2,7 +2,7 @@
 
 Read this only when the user's message **this turn** contains the literal word "goal".
 
-`/goal` is a built-in Claude Code command that installs a **session-scoped Stop hook**: the argument becomes a condition a checker model re-evaluates every time Claude tries to stop, blocking the stop until it holds, then auto-clearing. So a goal-mode torch does not describe the next session — it *drives* it. The CLI hard-rejects an argument over 4000 chars, which the 3500 cap already keeps you under.
+`/goal` is a built-in Claude Code command that installs a **session-scoped Stop hook**: the argument becomes a condition a checker model re-evaluates every time Claude tries to stop, blocking the stop until it holds, then auto-clearing. So a goal-mode torch does not describe the next session — it *drives* it. The CLI hard-rejects an argument over 4000 chars, which the torch cap's default already keeps you under.
 
 Emit it as a `/goal` command, condition first:
 
