@@ -1,0 +1,120 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+
+const SAVE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "skills", "capture", "save.mjs");
+
+function scaffold() {
+  const base = mkdtempSync(join(tmpdir(), "engram-save-"));
+  const proj = join(base, "proj");
+  mkdirSync(join(proj, ".git"), { recursive: true });
+  return { base, proj, cfg: join(base, "config"), globalStore: join(base, "config", "engram"), projectStore: join(proj, ".engram") };
+}
+
+const withScaffold = (fn) => () => {
+  const s = scaffold();
+  try { fn(s); } finally { rmSync(s.base, { recursive: true, force: true }); }
+};
+
+function save(s, args, stdin = "") {
+  const r = spawnSync("node", [SAVE, ...args], {
+    cwd: s.proj, input: stdin, encoding: "utf8",
+    env: { ...process.env, CLAUDE_CONFIG_DIR: s.cfg, ENGRAM_ROOT: "" },
+  });
+  return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+}
+
+const read = (path) => readFileSync(path, "utf8");
+
+test("writes the record with name and type only, creates the store, and indexes it", withScaffold((s) => {
+  const r = save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "Dev server is on 5173.\nStarted by `npm run dev`.\n");
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /wrote .*port\.md/);
+  assert.equal(read(join(s.projectStore, "port.md")), "---\nname: port\ntype: ref\n---\nDev server is on 5173.\nStarted by `npm run dev`.\n");
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [port] Dev server is on 5173.\n");
+}));
+
+test("global scope writes under CLAUDE_CONFIG_DIR/engram", withScaffold((s) => {
+  assert.equal(save(s, ["--scope", "global", "--name", "tabs", "--type", "pref"], "Sam uses tabs.").status, 0);
+  assert.equal(read(join(s.globalStore, "INDEX.md")), "- [tabs] Sam uses tabs.\n");
+}));
+
+test("an index is generated first when the store has records but no INDEX.md, then kept sorted", withScaffold((s) => {
+  mkdirSync(s.projectStore, { recursive: true });
+  writeFileSync(join(s.projectStore, "old.md"), "---\nname: old\ntype: ref\nttl: 90d\n---\nOld fact.\n");
+  assert.equal(save(s, ["--scope", "project", "--name", "aaa"], "New fact.").status, 0);
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [aaa] New fact.\n- [old] Old fact.\n");
+  assert.equal(read(join(s.projectStore, "aaa.md")), "---\nname: aaa\n---\nNew fact.\n");
+}));
+
+test("refuses to overwrite without --replace; --replace rewrites the file and its index line", withScaffold((s) => {
+  save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "Old summary.");
+  const refused = save(s, ["--scope", "project", "--name", "port", "--type", "ref"], "New summary.");
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.err, /already exists.*--replace/);
+  assert.match(read(join(s.projectStore, "port.md")), /Old summary\./);
+  const replaced = save(s, ["--scope", "project", "--name", "port", "--type", "ref", "--replace"], "New summary.");
+  assert.equal(replaced.status, 0);
+  assert.match(replaced.out, /replaced/);
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [port] New summary.\n");
+}));
+
+test("--remove deletes the record and its index line, and fails for an unknown record", withScaffold((s) => {
+  save(s, ["--scope", "project", "--name", "a"], "Fact a.");
+  save(s, ["--scope", "project", "--name", "b"], "Fact b.");
+  const r = save(s, ["--remove", "--scope", "project", "--name", "a"]);
+  assert.equal(r.status, 0, r.err);
+  assert.ok(!existsSync(join(s.projectStore, "a.md")));
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [b] Fact b.\n");
+  assert.notEqual(save(s, ["--remove", "--scope", "project", "--name", "nope"]).status, 0);
+}));
+
+test("rejects bad slugs, scopes, types and empty bodies without writing", withScaffold((s) => {
+  for (const name of ["../evil", "a/b", "a\\b", "..", ".hidden", "INDEX", "pending", "a b", ""]) {
+    assert.notEqual(save(s, ["--scope", "project", "--name", name], "x").status, 0, name);
+  }
+  assert.notEqual(save(s, ["--scope", "team", "--name", "ok"], "x").status, 0);
+  assert.notEqual(save(s, ["--scope", "project", "--name", "ok", "--type", "a\nb"], "x").status, 0);
+  assert.notEqual(save(s, ["--scope", "project", "--name", "ok"], "  \n").status, 0);
+  assert.notEqual(save(s, ["--scope", "project"], "x").status, 0);
+  assert.ok(!existsSync(s.projectStore));
+}));
+
+test("a CRLF index survives a save", withScaffold((s) => {
+  mkdirSync(s.projectStore, { recursive: true });
+  writeFileSync(join(s.projectStore, "old.md"), "---\nname: old\n---\nOld fact.\n");
+  writeFileSync(join(s.projectStore, "INDEX.md"), "- [old] Old fact.\r\n- [mid] Mid fact.\r\n");
+  assert.equal(save(s, ["--scope", "project", "--name", "new"], "New fact.").status, 0);
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [mid] Mid fact.\n- [new] New fact.\n- [old] Old fact.\n");
+}));
+
+test("--remove drops the index line even when the record file is already missing", withScaffold((s) => {
+  save(s, ["--scope", "project", "--name", "a"], "Fact a.");
+  save(s, ["--scope", "project", "--name", "b"], "Fact b.");
+  rmSync(join(s.projectStore, "a.md"));
+  const r = save(s, ["--remove", "--scope", "project", "--name", "a"]);
+  assert.equal(r.status, 0, r.err);
+  assert.match(r.out, /already missing/);
+  assert.equal(read(join(s.projectStore, "INDEX.md")), "- [b] Fact b.\n");
+}));
+
+test("creating the project store in a git repo adds .engram/ to its .gitignore", withScaffold((s) => {
+  writeFileSync(join(s.proj, ".gitignore"), "node_modules");
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "Fact a.").status, 0);
+  assert.equal(read(join(s.proj, ".gitignore")), "node_modules\n.engram/\n");
+  assert.equal(save(s, ["--scope", "project", "--name", "b"], "Fact b.").status, 0);
+  assert.equal(read(join(s.proj, ".gitignore")), "node_modules\n.engram/\n");
+}));
+
+test("an existing .engram ignore line and the global store leave .gitignore unchanged", withScaffold((s) => {
+  writeFileSync(join(s.proj, ".gitignore"), "# memory\n.engram\n");
+  assert.equal(save(s, ["--scope", "project", "--name", "a"], "Fact a.").status, 0);
+  assert.equal(read(join(s.proj, ".gitignore")), "# memory\n.engram\n");
+  rmSync(join(s.proj, ".gitignore"));
+  assert.equal(save(s, ["--scope", "global", "--name", "g"], "Global fact.").status, 0);
+  assert.ok(!existsSync(join(s.proj, ".gitignore")));
+}));

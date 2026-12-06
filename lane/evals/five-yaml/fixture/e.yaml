@@ -1,0 +1,4 @@
+# nightly jobs
+cron:
+  reindex_search: "0 2 * * *"
+  purge_carts: "30 3 * * *"

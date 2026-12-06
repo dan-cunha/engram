@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# engram CLI shim — resolves its real location (even when symlinked onto PATH)
+# and hands off to the ESM implementation.
+set -e
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+exec node "$DIR/../lib/cli.mjs" "$@"

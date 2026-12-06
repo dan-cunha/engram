@@ -1,0 +1,45 @@
+{
+  "id": "quick-only-fixture",
+  "title": "Quick only fixture",
+  "cards": [
+    {
+      "id": "Q1",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Rename the helper to match its module?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Rename it"
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Drop the unused flag?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Drop it"
+        }
+      ]
+    },
+    {
+      "id": "Q3",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Pin the dev dependency version?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Pin it"
+        }
+      ]
+    }
+  ]
+}

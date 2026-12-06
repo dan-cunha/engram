@@ -1,0 +1,24 @@
+---
+name: capture
+description: Use when the user marks a fact "always", "every time", or "stop forgetting", says "remember this", or asks to save something to memory.
+---
+
+# engram capture
+
+Memory is plain record files, one per fact, listed in each store's `INDEX.md`. The `# engram` block in session context shows both indexes (`## global`, `## project`).
+
+1. Dupe check first: compare the fact against the index lines in the `# engram` block.
+2. Propose to the user, once: a new record, or, if an existing record covers the same fact, a replacement of it (same name, `--replace`). Give name (kebab-case slug), scope (`global` or `project`), type, one-line summary, short body. Wait for an explicit yes. Never write without it.
+3. On yes, save with the script, body on stdin, first line is the summary:
+
+```
+node "${CLAUDE_SKILL_DIR}/save.mjs" --scope <global|project> --name <slug> --type <type> [--replace] <<'EOF'
+<one-line summary>
+<short body>
+EOF
+```
+
+   The script refuses to overwrite an existing record without `--replace`.
+4. Confirm the path it prints.
+
+To prune, forget or remove a record, read `${CLAUDE_SKILL_DIR}/prune.md` (only then).

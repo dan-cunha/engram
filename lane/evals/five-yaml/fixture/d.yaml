@@ -1,0 +1,5 @@
+# log shipping for all services
+logging:
+  level: info
+  sink: loki
+  retention_days: 14

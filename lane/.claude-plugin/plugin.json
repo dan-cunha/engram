@@ -1,0 +1,11 @@
+{
+  "name": "lane",
+  "description": "Response contract: one readable point per turn, in the same shape every time, honest about what did not happen, as a generated output style",
+  "author": {
+    "name": "Dan da Cunha"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/dan-cunha/engram",
+  "homepage": "https://github.com/dan-cunha/engram",
+  "keywords": ["output-style", "response-shape", "accessibility", "context-management"]
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "engram",
+  "description": "Claude Code plugins: engram (memory), torch (session handoffs), chain (headless chain runner), lane (response contract), recall (past conversations), decision-review (decision decks)",
+  "owner": {
+    "name": "Dan da Cunha",
+    "url": "https://github.com/dan-cunha"
+  },
+  "plugins": [
+    {
+      "name": "engram",
+      "description": "Memory, learning, and handoffs on native Claude Code primitives. Plain record files with one index per store, printed whole at session start; saved only through the capture skill after the user's yes.",
+      "source": "./engram",
+      "category": "context-management"
+    },
+    {
+      "name": "torch",
+      "description": "Handoff notes (torches) between Claude Code sessions",
+      "source": "./torch",
+      "category": "context-management"
+    },
+    {
+      "name": "chain",
+      "description": "Headless chain runner and in-pane keep-going hooks",
+      "source": "./chain",
+      "category": "context-management"
+    },
+    {
+      "name": "lane",
+      "description": "Response contract: one readable point per turn, in the same shape every time, honest about what did not happen, as a generated output style",
+      "source": "./lane",
+      "category": "accessibility"
+    },
+    {
+      "name": "recall",
+      "description": "Find, summarize, and resume past Claude Code conversations",
+      "source": "./recall",
+      "category": "productivity"
+    },
+    {
+      "name": "decision-review",
+      "description": "Decision decks: a fixed page that asks the user for answers card by card, with a validator, quick approvals and synced answers",
+      "source": "./decision-review",
+      "category": "productivity"
+    }
+  ]
+}

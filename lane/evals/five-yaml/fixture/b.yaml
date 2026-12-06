@@ -1,0 +1,4 @@
+# rate limits for the public API gateway
+rate_limits:
+  anonymous: 60/min
+  authenticated: 600/min

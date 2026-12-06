@@ -1,0 +1,90 @@
+{
+  "id": "quick-fixture",
+  "title": "Quick cards fixture",
+  "cards": [
+    {
+      "id": "F1",
+      "why_user": "taste",
+      "group": "Feature",
+      "question": "Ship the redesign now?",
+      "where": "quick fixture",
+      "context": "A full card that gets walked one at a time before the quick approvals.",
+      "options": [
+        {
+          "text": "Ship now"
+        },
+        {
+          "text": "Wait a week"
+        }
+      ]
+    },
+    {
+      "id": "Q1",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Rename the helper to match its module?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Rename it"
+        }
+      ]
+    },
+    {
+      "id": "F2",
+      "why_user": "taste",
+      "group": "Feature",
+      "question": "Cap a card at three options?",
+      "where": "quick fixture",
+      "context": "A full card that gets walked one at a time before the quick approvals.",
+      "options": [
+        {
+          "text": "Cap at three"
+        },
+        {
+          "text": "No cap"
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Drop the unused flag?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Drop it"
+        }
+      ]
+    },
+    {
+      "id": "Q3",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Pin the dev dependency version?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Pin it"
+        }
+      ]
+    },
+    {
+      "id": "Q4",
+      "why_user": "scope",
+      "quick": true,
+      "question": "Delete the stale fixture file?",
+      "where": "quick fixture",
+      "context": "Obvious call; the recommendation is safe.",
+      "options": [
+        {
+          "text": "Delete it"
+        }
+      ]
+    }
+  ]
+}

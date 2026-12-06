@@ -1,0 +1,1574 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{--page:#fafafa;--surface:#ffffff;--raised:#f4f4f5;--text:#171717;--secondary:#525252;--muted:#737373;--accent:#c8302b;--hairline:rgba(23,23,23,.08);--term-bg:#19191b;--term-text:#ededed;--term-dim:#85858b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page:#131314;--surface:#1c1c1e;--raised:#242427;--text:#ededed;--secondary:#b6b6bb;--muted:#8b8b91;--accent:#e5534b;--hairline:rgba(255,255,255,.1);--term-bg:#0b0b0c;--term-text:#ededed;--term-dim:#85858b;color-scheme:dark}}
+:root[data-theme="dark"]{--page:#131314;--surface:#1c1c1e;--raised:#242427;--text:#ededed;--secondary:#b6b6bb;--muted:#8b8b91;--accent:#e5534b;--hairline:rgba(255,255,255,.1);--term-bg:#0b0b0c;--term-text:#ededed;--term-dim:#85858b;color-scheme:dark}
+*{box-sizing:border-box}
+h1,h2,p,ul{margin:0}
+body{background:var(--page);color:var(--text);font:400 14px/20px "Archivo",system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+button:disabled{cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+#app{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
+#app.running{padding-block:0}
+#app>h1{font-size:20px;line-height:24px;font-weight:500;margin-bottom:12px}
+#app>ul{font:400 13px/20px "JetBrains Mono",ui-monospace,Menlo,monospace;padding-left:20px;overflow-wrap:anywhere}
+.header{border-bottom:1px solid var(--hairline)}
+.header-inner{display:flex;align-items:center;justify-content:space-between;gap:12px;height:48px;max-width:1200px;margin:0 auto}
+.deck-title{min-width:0;font-size:14px;line-height:24px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav{flex:none;display:flex;align-items:center;gap:8px}
+.nav-button{display:grid;place-items:center;width:32px;height:32px;background:var(--surface);border:1px solid var(--hairline);border-radius:8px;font-size:16px;line-height:16px;text-align:center}
+.nav-button:disabled{opacity:.4}
+.count{font-size:12px;line-height:16px;color:var(--muted);white-space:nowrap}
+.panes{display:flex;flex-direction:column}
+.pane{min-width:0;display:flex;flex-direction:column;gap:12px;padding-block:16px}
+.pane>*{flex:none;min-width:0}
+.exhibit-pane{padding-bottom:0}
+.tabs{display:flex;gap:20px;overflow-x:auto;border-bottom:1px solid var(--hairline)}
+.tab{flex:none;max-width:28ch;padding:8px 0;margin-bottom:-1px;border-bottom:2px solid transparent;font-size:13px;line-height:16px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab[aria-selected="true"]{color:var(--text);font-weight:500;border-bottom-color:var(--accent)}
+.tab:focus-visible{outline-offset:-2px}
+.slot{display:flex;flex-direction:column;gap:12px}
+.term{background:var(--term-bg);color:var(--term-text);border-radius:8px;padding:16px;font-size:13px;line-height:20px;white-space:pre;overflow-x:auto}
+.term.wrapped{white-space:pre-wrap}
+.exhibit-image{display:block;align-self:flex-start;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--hairline)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.pair-side{min-width:0;display:flex;flex-direction:column;gap:8px}
+.pair-label,.caption,.where,.meta{font-size:12px;line-height:16px;color:var(--muted)}
+.html-host{background:var(--surface);border:1px solid var(--hairline);border-radius:8px;padding:16px;overflow:auto}
+.proposed{color:var(--accent)}
+.question{font-size:20px;line-height:24px;font-weight:500;text-wrap:balance}
+.context{font-size:15px;line-height:22px;color:var(--secondary)}
+.conflicts{font-size:13px;line-height:20px;color:var(--secondary)}
+.conflicts-label{font-weight:500}
+.answers{display:flex;flex-direction:column;gap:4px}
+.row{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;background:var(--surface);border:1px solid var(--hairline);border-radius:8px;font-size:14px;line-height:20px}
+.row:hover{background:var(--raised)}
+.row.suggested,.row.picked{border-color:var(--accent)}
+.row.picked .key{background:var(--accent);border-color:var(--accent);color:var(--page)}
+.row.picked .row-text{font-weight:500}
+.key{flex:none;display:flex;align-items:center;justify-content:center;width:24px;height:24px;background:var(--raised);border:1px solid var(--hairline);border-radius:6px;font-size:12px;font-weight:500;line-height:16px}
+.row-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.hint{flex:none;font-size:12px;line-height:16px;color:var(--muted)}
+.links{display:flex;flex-wrap:wrap;gap:0 8px;font-size:12px;line-height:16px;color:var(--secondary)}
+.link{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 4px;white-space:nowrap}
+.link-key{color:var(--muted)}
+.link.picked{color:var(--text);font-weight:500}
+.link.picked .link-key{color:var(--accent);font-weight:500}
+#card-extras{display:flex;flex-direction:column;gap:8px}
+.field{display:block;width:100%;resize:none;padding:8px 12px;background:var(--surface);color:var(--text);border:1px solid var(--hairline);border-radius:8px;font:400 14px/20px "Archivo",system-ui,sans-serif}
+.field::placeholder{color:var(--muted)}
+.field[hidden]{display:none}
+.field.needs-text{border-color:var(--accent)}
+.handoff-slot{display:none;margin-top:auto;flex-direction:column;gap:4px}
+.handoff-box{position:relative;max-height:160px;overflow:auto;padding:8px 12px;background:var(--raised);border-radius:8px;font-size:12px;line-height:20px}
+.handoff-line{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.handoff-caption{display:flex;justify-content:space-between;gap:8px}
+.caret{display:inline-block;width:6px;height:14px;background:var(--accent);vertical-align:middle}
+.header{position:relative}
+.nav{flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px}
+.quiet-button{display:inline-flex;align-items:center;height:32px;padding:0 12px;background:var(--surface);color:var(--secondary);border:1px solid var(--hairline);border-radius:8px;font-size:13px;line-height:16px;white-space:nowrap}
+.quiet-button:hover{background:var(--raised)}
+.quiet-button[aria-pressed="true"]{border-color:var(--accent);color:var(--text)}
+summary.quiet-button{list-style:none;cursor:pointer}
+summary.quiet-button::-webkit-details-marker{display:none}
+.background-panel{position:absolute;z-index:10;top:calc(100% + 8px);left:0;right:0;max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px;background:var(--surface);border:1px solid var(--hairline);border-radius:8px}
+.background-text{font-size:14px;line-height:22px;color:var(--secondary)}
+.background-links{display:flex;flex-direction:column;gap:4px;padding:0;list-style:none}
+.background-link{font-size:13px;line-height:20px;color:var(--text);text-decoration:underline;overflow-wrap:anywhere}
+.panes.overview-mode{display:block}
+.overview{display:flex;flex-direction:column;gap:12px;width:100%;max-width:720px;margin:0 auto;padding-block:24px}
+.overview-heading{font-size:20px;line-height:24px;font-weight:500}
+.overview .quiet-button{align-self:flex-start}
+.overview-list{display:flex;flex-direction:column;gap:4px}
+.overview-row{display:flex;align-items:flex-start;gap:12px;width:100%;min-height:44px;padding:8px 12px;background:var(--surface);border:1px solid var(--hairline);border-radius:8px}
+.overview-row:hover{background:var(--raised)}
+.overview-row.current{border-color:var(--accent)}
+.overview-row-id{flex:none;width:40px;font-size:12px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.overview-row-body{flex:1;min-width:0}
+.overview-row-question{font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.overview-row-answer{font-size:13px;line-height:20px;color:var(--secondary);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.overview-row-answer.unanswered{color:var(--muted)}
+.overview-empty{color:var(--secondary)}
+.quick-row{align-items:center}
+.quick-row-line{flex:1;min-width:0;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-row-arrow,.quick-row-recommendation{color:var(--secondary)}
+.quick-row .overview-row-answer{flex:none;max-width:40%}
+.approve-all{align-self:flex-start;gap:8px}
+.confirm-rest{align-self:flex-start;max-width:100%;height:auto;padding-block:8px;text-align:left;white-space:normal}
+.confirm-rest[hidden]{display:none}
+#overview-extras{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.extras-heading{font-size:15px;line-height:24px;font-weight:500}
+.export-block{margin:0;padding:12px;background:var(--raised);border-radius:8px;font-size:12px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+.export-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.copy-button{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;background:var(--surface);color:var(--text);border:1px solid var(--accent);border-radius:8px;font-size:13px;line-height:16px;white-space:nowrap}
+.export-sync-status{min-width:0;font-size:12px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
+.next-action{font-size:13px;line-height:20px;color:var(--secondary)}
+@media (max-width:759px){
+.header-inner{height:auto;min-height:48px;flex-wrap:wrap;padding-block:8px}
+.deck-title{flex:1 1 100%}
+.nav{flex:1 1 100%}
+.step{margin-left:auto}
+}
+@media (min-width:760px){
+html,body{height:100%}
+#app{height:100%;display:flex;flex-direction:column}
+.header-inner{height:56px;padding-inline:24px}
+.deck-title{font-size:15px}
+.panes{flex:1;min-height:0;width:100%;max-width:1200px;margin:0 auto;display:grid;grid-template-columns:minmax(0,3fr) minmax(340px,2fr)}
+.panes.solo{grid-template-columns:minmax(0,1fr)}
+.pane{min-height:0;overflow:auto;padding:24px}
+.exhibit-pane{border-right:1px solid var(--hairline)}
+.solo .card-pane{padding-inline:max(24px,calc((100% - 640px)/2))}
+.pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.row{min-height:40px}
+.link{min-height:28px}
+.background-panel{left:auto;right:calc(max(0px,(100% - 1200px)/2) + 24px);width:min(480px,100%)}
+.panes.overview-mode{max-width:none;overflow:auto}
+.overview{padding-inline:24px}
+.handoff-slot{display:flex}
+}
+</style>
+<div id="app"></div>
+<script id="deck-rules">
+const DECK_LIMITS = {
+  background: 150,
+  question: 14,
+  context: 45,
+  quickContext: 20,
+  optionText: 22,
+  maxOptions: 3,
+  maxFullCards: 10,
+  maxQuickCards: 20,
+};
+const WHY_USER_VALUES = ['taste', 'scope', 'outward', 'money', 'others-work', 'conflict', 'only-you'];
+
+function validateDeck(deck) {
+  const errors = [];
+  const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isNonEmptyString = (value) => typeof value === 'string' && value.trim() !== '';
+  const countWords = (text) => text.split(/[\s–—\/]+/).filter(Boolean).length;
+  const quote = (value) => JSON.stringify(value);
+
+  function isHttpsUrl(value) {
+    if (typeof value !== 'string' || /\s/.test(value)) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.hostname !== '';
+    } catch {
+      return false;
+    }
+  }
+
+  function rejectUnknownKeys(object, allowedKeys, where) {
+    for (const key of Object.keys(object)) {
+      if (!allowedKeys.includes(key)) errors.push(`${where}: unknown field ${quote(key)}`);
+    }
+  }
+
+  function requireNonEmptyString(object, key, where) {
+    if (object[key] === undefined) errors.push(`${where}: ${key} is required`);
+    else if (!isNonEmptyString(object[key])) errors.push(`${where}: ${key} must be a non-empty string`);
+  }
+
+  function optionalNonEmptyString(object, key, where) {
+    if (object[key] !== undefined && !isNonEmptyString(object[key])) {
+      errors.push(`${where}: ${key} must be a non-empty string`);
+    }
+  }
+
+  function requireLimitedText(object, key, limit, where) {
+    if (object[key] === undefined) {
+      errors.push(`${where}: ${key} is required`);
+      return;
+    }
+    if (!isNonEmptyString(object[key])) {
+      errors.push(`${where}: ${key} must be a non-empty string`);
+      return;
+    }
+    const words = countWords(object[key]);
+    if (words > limit) errors.push(`${where}: ${key} is ${words} words (limit ${limit})`);
+  }
+
+  function checkImageSource(src, where) {
+    if (typeof src !== 'string' || src.trim() === '') {
+      errors.push(`${where}: src must be a non-empty string`);
+      return;
+    }
+    if (/^data:image\//i.test(src)) return;
+    const hasOnlyPathCharacters = /^[A-Za-z0-9_.\-\/]+$/.test(src);
+    const isAbsolutePath = src.startsWith('/');
+    const climbsUp = src.split('/').includes('..');
+    if (!hasOnlyPathCharacters || isAbsolutePath || climbsUp) {
+      errors.push(`${where}: src ${quote(src)} must be a relative path or a data:image/ URI`);
+    }
+  }
+
+  function checkImageFields(object, where) {
+    if (object.src === undefined) errors.push(`${where}: src is required`);
+    else checkImageSource(object.src, where);
+    requireNonEmptyString(object, 'alt', where);
+  }
+
+  function checkPairSide(side, where) {
+    if (side === undefined) {
+      errors.push(`${where}: is required`);
+      return;
+    }
+    if (!isObject(side)) {
+      errors.push(`${where}: must be an object`);
+      return;
+    }
+    rejectUnknownKeys(side, ['src', 'alt', 'text'], where);
+    const hasImage = side.src !== undefined || side.alt !== undefined;
+    const hasText = side.text !== undefined;
+    if (hasImage && hasText) {
+      errors.push(`${where}: must be either src and alt or text, not both`);
+    } else if (hasText) {
+      if (!isNonEmptyString(side.text)) errors.push(`${where}: text must be a non-empty string`);
+    } else if (hasImage) {
+      checkImageFields(side, where);
+    } else {
+      errors.push(`${where}: must have src and alt, or text`);
+    }
+  }
+
+  function checkExhibit(exhibit, where) {
+    if (!isObject(exhibit)) {
+      errors.push(`${where}: must be an object`);
+      return;
+    }
+    const exhibitFields = {
+      image: ['src', 'alt'],
+      pair: ['before', 'after'],
+      terminal: ['text'],
+      html: ['html'],
+    };
+    const types = Object.keys(exhibitFields);
+    if (exhibit.type === undefined) {
+      errors.push(`${where}: type is required`);
+      return;
+    }
+    if (!types.includes(exhibit.type)) {
+      errors.push(`${where}: type ${quote(exhibit.type)} is not one of ${types.join(', ')}`);
+      return;
+    }
+    rejectUnknownKeys(exhibit, ['type', 'caption', ...exhibitFields[exhibit.type]], where);
+    optionalNonEmptyString(exhibit, 'caption', where);
+    if (exhibit.type === 'image') checkImageFields(exhibit, where);
+    if (exhibit.type === 'pair') {
+      checkPairSide(exhibit.before, `${where} before`);
+      checkPairSide(exhibit.after, `${where} after`);
+    }
+    if (exhibit.type === 'terminal') requireNonEmptyString(exhibit, 'text', where);
+    if (exhibit.type === 'html') requireNonEmptyString(exhibit, 'html', where);
+  }
+
+  function checkLinks(links) {
+    if (!Array.isArray(links)) {
+      errors.push('deck: links must be an array');
+      return;
+    }
+    links.forEach((link, index) => {
+      const where = `deck link ${index + 1}`;
+      if (!isObject(link)) {
+        errors.push(`${where}: must be an object`);
+        return;
+      }
+      rejectUnknownKeys(link, ['title', 'url'], where);
+      requireNonEmptyString(link, 'title', where);
+      if (link.url === undefined) errors.push(`${where}: url is required`);
+      else if (!isHttpsUrl(link.url)) {
+        errors.push(`${where}: url must be an https:// URL`);
+      }
+    });
+  }
+
+  function checkOption(option, where) {
+    if (!isObject(option)) {
+      errors.push(`${where}: must be an object`);
+      return;
+    }
+    rejectUnknownKeys(option, ['text', 'exhibit'], where);
+    requireLimitedText(option, 'text', DECK_LIMITS.optionText, where);
+    if (option.exhibit !== undefined) checkExhibit(option.exhibit, `${where} exhibit`);
+  }
+
+  function checkOptions(options, where) {
+    if (options === undefined) {
+      errors.push(`${where}: options is required`);
+      return;
+    }
+    if (!Array.isArray(options)) {
+      errors.push(`${where}: options must be an array`);
+      return;
+    }
+    if (options.length === 0) errors.push(`${where}: 0 options (at least 1 required)`);
+    if (options.length > DECK_LIMITS.maxOptions) {
+      errors.push(`${where}: ${options.length} options (limit ${DECK_LIMITS.maxOptions})`);
+    }
+    options.forEach((option, index) => checkOption(option, `${where} option ${index + 1}`));
+  }
+
+  function checkQuickCard(card, where) {
+    if (Array.isArray(card.options) && card.options.length > 1) {
+      errors.push(`${where}: quick card has ${card.options.length} options (exactly 1: the recommendation)`);
+    }
+    if (card.exhibit !== undefined) errors.push(`${where}: quick card must not have an exhibit`);
+    if (card.conflicts !== undefined) errors.push(`${where}: quick card must not have conflicts (a card with conflicts is not trivial)`);
+    if (Array.isArray(card.options)) {
+      card.options.forEach((option, index) => {
+        if (isObject(option) && option.exhibit !== undefined) {
+          errors.push(`${where} option ${index + 1}: quick card option must not have an exhibit`);
+        }
+      });
+    }
+  }
+
+  function checkCard(card, where) {
+    if (!isObject(card)) {
+      errors.push(`${where}: must be an object`);
+      return;
+    }
+    rejectUnknownKeys(card, ['id', 'group', 'proposed', 'why_user', 'why_dan', 'question', 'where', 'context', 'options', 'conflicts', 'exhibit', 'quick'], where);
+    optionalNonEmptyString(card, 'group', where);
+    if (card.proposed !== undefined && typeof card.proposed !== 'boolean') {
+      errors.push(`${where}: proposed must be true or false`);
+    }
+    if (card.why_user !== undefined && card.why_dan !== undefined) {
+      errors.push(`${where}: has both why_user and why_dan: keep why_user only`);
+      if (!WHY_USER_VALUES.includes(card.why_user)) {
+        errors.push(`${where}: why_user ${quote(card.why_user)} is not one of ${WHY_USER_VALUES.join(', ')}`);
+      }
+    } else if (card.why_user === undefined && card.why_dan === undefined) {
+      errors.push(`${where}: why_user is required (one of ${WHY_USER_VALUES.join(', ')})`);
+    } else {
+      const field = card.why_user !== undefined ? 'why_user' : 'why_dan';
+      if (!WHY_USER_VALUES.includes(card[field])) {
+        errors.push(`${where}: ${field} ${quote(card[field])} is not one of ${WHY_USER_VALUES.join(', ')}`);
+      }
+    }
+    requireLimitedText(card, 'question', DECK_LIMITS.question, where);
+    requireNonEmptyString(card, 'where', where);
+    if (card.quick !== undefined && typeof card.quick !== 'boolean') {
+      errors.push(`${where}: quick must be true or false`);
+    }
+    const isQuick = card.quick === true;
+    requireLimitedText(card, 'context', isQuick ? DECK_LIMITS.quickContext : DECK_LIMITS.context, where);
+    checkOptions(card.options, where);
+    optionalNonEmptyString(card, 'conflicts', where);
+    if (card.exhibit !== undefined) checkExhibit(card.exhibit, `${where} exhibit`);
+    if (isQuick) checkQuickCard(card, where);
+  }
+
+  function checkCards(cards) {
+    if (cards === undefined) {
+      errors.push('deck: cards is required');
+      return;
+    }
+    if (!Array.isArray(cards)) {
+      errors.push('deck: cards must be an array');
+      return;
+    }
+    if (cards.length === 0) {
+      errors.push('deck: cards must have at least 1 card');
+      return;
+    }
+    const cardIdPattern = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+    const seenIds = new Set();
+    cards.forEach((card, index) => {
+      const hasUsableId = isObject(card) && typeof card.id === 'string' && cardIdPattern.test(card.id);
+      const where = hasUsableId ? `card ${card.id}` : `card #${index + 1}`;
+      if (isObject(card)) {
+        if (card.id === undefined) errors.push(`${where}: id is required`);
+        else if (!hasUsableId) errors.push(`${where}: id ${quote(card.id)} must match ${cardIdPattern}`);
+        else if (seenIds.has(card.id)) errors.push(`${where}: duplicate id (already used by an earlier card)`);
+        else seenIds.add(card.id);
+      }
+      checkCard(card, where);
+    });
+    const quickCount = cards.filter((card) => isObject(card) && card.quick === true).length;
+    const fullCount = cards.filter((card) => isObject(card) && card.quick !== true).length;
+    if (fullCount > DECK_LIMITS.maxFullCards) {
+      errors.push(`deck: more than ${DECK_LIMITS.maxFullCards} full cards (${fullCount}): whittle (SKILL.md: a card that fits no why_user is not a card — do the obvious ones yourself) or mark trivial ones quick`);
+    }
+    if (quickCount > DECK_LIMITS.maxQuickCards) {
+      errors.push(`deck: more than ${DECK_LIMITS.maxQuickCards} quick cards (${quickCount}): whittle (SKILL.md: a card that fits no why_user is not a card — do the obvious ones yourself) or fold the rest into fewer cards`);
+    }
+  }
+
+  if (!isObject(deck)) {
+    errors.push('deck: must be an object');
+    return errors;
+  }
+  rejectUnknownKeys(deck, ['id', 'title', 'background', 'links', 'cards'], 'deck');
+  if (deck.id === undefined) errors.push('deck: id is required');
+  else if (typeof deck.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(deck.id)) {
+    errors.push(`deck: id ${quote(deck.id)} must match ^[a-z0-9][a-z0-9-]*$`);
+  }
+  requireNonEmptyString(deck, 'title', 'deck');
+  if (deck.background !== undefined) {
+    if (typeof deck.background !== 'string') errors.push('deck: background must be a string');
+    else {
+      const words = countWords(deck.background);
+      if (words > DECK_LIMITS.background) {
+        errors.push(`deck: background is ${words} words (limit ${DECK_LIMITS.background})`);
+      }
+    }
+  }
+  if (deck.links !== undefined) checkLinks(deck.links);
+  checkCards(deck.cards);
+  return errors;
+}
+</script>
+<script>
+const app = document.getElementById('app');
+
+function showMessage(text) {
+  const message = document.createElement('p');
+  message.textContent = text;
+  app.replaceChildren(message);
+}
+
+function showRejected(errors) {
+  const heading = document.createElement('h1');
+  heading.textContent = 'data.json rejected';
+  const list = document.createElement('ul');
+  for (const error of errors) {
+    const item = document.createElement('li');
+    item.textContent = error;
+    list.append(item);
+  }
+  app.replaceChildren(heading, list);
+}
+
+const state = { deck: null, current: 0, highlighted: 0, view: 'card', viewBeforeOverview: 'card', unansweredOnly: false };
+const ui = {};
+const answers = {};
+const answerListeners = [];
+let confirmingRest = false;
+const ENTRY_FIELDS = ['answer', 'text', 'note'];
+const KEY_ANSWERS = { x: 'no', c: 'talk' };
+const NATIVE_CONTROL_SELECTOR = 'button, a, summary, textarea, input, select';
+
+const FIXED_LINKS = [
+  { key: 'X', label: "Don't do this", dataset: { answer: 'no' } },
+  { key: 'C', label: 'Talk first', dataset: { answer: 'talk' } },
+  { key: 'S', label: 'Something else', dataset: { answer: 'own' } },
+  { key: 'N', label: 'Note', dataset: { action: 'note' } },
+];
+
+const HTML_EXHIBIT_BASE_STYLE = '<style>:host{font:14px/1.5 "Archivo",system-ui,sans-serif;color:var(--text)} *{box-sizing:border-box} kbd{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12px;background:var(--raised);border:1px solid var(--hairline);border-radius:6px;padding:1px 6px} p{margin:0 0 8px}</style>';
+
+function currentCard() {
+  return state.deck.cards[state.current];
+}
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function createButton(className, text) {
+  const button = createElement('button', className, text);
+  button.type = 'button';
+  return button;
+}
+
+function storageKey() {
+  return `decision-page:${state.deck.id}`;
+}
+
+function hasOption(card, answer) {
+  return card.options.some((option, index) => String(index + 1) === answer);
+}
+
+function isValidAnswer(card, answer) {
+  return hasOption(card, answer) || FIXED_LINKS.some((link) => link.dataset.answer === answer);
+}
+
+function isTombstoneBody(stored) {
+  return typeof stored.at === 'string' && !Number.isNaN(Date.parse(stored.at)) && ENTRY_FIELDS.every((field) => stored[field] === undefined);
+}
+
+function sanitizeStoredEntry(card, stored) {
+  if (stored === null || typeof stored !== 'object') return null;
+  if (isTombstoneBody(stored)) return { at: stored.at };
+  const entry = {};
+  if (stored.answer !== undefined) {
+    if (!isValidAnswer(card, stored.answer)) return null;
+    entry.answer = stored.answer;
+  }
+  for (const field of ['text', 'note']) {
+    if (typeof stored[field] === 'string' && stored[field] !== '') entry[field] = stored[field];
+  }
+  if (Object.keys(entry).length === 0) return null;
+  entry.at = typeof stored.at === 'string' ? stored.at : new Date().toISOString();
+  return entry;
+}
+
+function readStoredAnswers(deck) {
+  let stored;
+  try {
+    stored = JSON.parse(localStorage.getItem(storageKey()));
+  } catch {
+    return {};
+  }
+  if (stored === null || typeof stored !== 'object') return {};
+  const restored = {};
+  for (const card of deck.cards) {
+    const entry = sanitizeStoredEntry(card, stored[card.id]);
+    if (entry) restored[card.id] = entry;
+  }
+  return restored;
+}
+
+function tryPersistAnswers() {
+  try {
+    localStorage.setItem(storageKey(), JSON.stringify(answers));
+  } catch {}
+}
+
+function updateEntry(cardId, changes) {
+  const entry = { ...answers[cardId], ...changes };
+  for (const field of ENTRY_FIELDS) {
+    if (!entry[field]) delete entry[field];
+  }
+  const at = new Date().toISOString();
+  answers[cardId] = ENTRY_FIELDS.some((field) => field in entry) ? { ...entry, at } : { at };
+  tryPersistAnswers();
+  for (const listener of answerListeners) listener(cardId);
+}
+
+function setAnswer(cardId, answer) {
+  updateEntry(cardId, { answer });
+}
+
+function setText(cardId, field, value) {
+  updateEntry(cardId, { [field]: value });
+}
+
+function isAnswered(card) {
+  const entry = answers[card.id];
+  if (!entry?.answer) return false;
+  if (entry.answer === 'own') return (entry.text ?? '').trim() !== '';
+  return true;
+}
+
+function answeredCount() {
+  return state.deck.cards.filter(isAnswered).length;
+}
+
+function isQuick(card) {
+  return card.quick === true;
+}
+
+function cardIndexes(wantQuick) {
+  const indexes = [];
+  state.deck.cards.forEach((card, index) => {
+    if (isQuick(card) === wantQuick) indexes.push(index);
+  });
+  return indexes;
+}
+
+function hasQuickCards() {
+  return state.deck.cards.some(isQuick);
+}
+
+function walkLength() {
+  return cardIndexes(false).length + (hasQuickCards() ? 1 : 0);
+}
+
+function isQuickCardOpen() {
+  return state.view === 'card' && isQuick(currentCard());
+}
+
+function walkPosition() {
+  const fullIndexes = cardIndexes(false);
+  if (state.view === 'quick' || isQuick(currentCard())) return fullIndexes.length;
+  return fullIndexes.indexOf(state.current);
+}
+
+function openWalkPosition(position) {
+  const fullIndexes = cardIndexes(false);
+  if (position < fullIndexes.length) goTo(fullIndexes[position]);
+  else openQuick();
+}
+
+function stepBy(delta) {
+  if (isQuickCardOpen()) {
+    if (delta < 0) openQuick();
+    return;
+  }
+  const target = walkPosition() + delta;
+  if (target >= 0 && target < walkLength()) openWalkPosition(target);
+}
+
+function advance() {
+  if (isQuick(currentCard())) openQuick();
+  else if (walkPosition() < walkLength() - 1) openWalkPosition(walkPosition() + 1);
+  else openOverview();
+}
+
+function toggleAnswer(answer) {
+  const cardId = currentCard().id;
+  if (answers[cardId]?.answer === answer) {
+    setAnswer(cardId, undefined);
+    return;
+  }
+  setAnswer(cardId, answer);
+  advance();
+}
+
+function acceptSuggested() {
+  const cardId = currentCard().id;
+  if (!answers[cardId]?.answer) setAnswer(cardId, '1');
+  advance();
+}
+
+function toggleOwn() {
+  const cardId = currentCard().id;
+  if (answers[cardId]?.answer === 'own') {
+    setAnswer(cardId, undefined);
+    return;
+  }
+  setAnswer(cardId, 'own');
+  ui.ownField.focus();
+}
+
+function openNote() {
+  ui.noteShown = true;
+  refreshAnswerState();
+  ui.noteField.focus();
+}
+
+function activateLink(link) {
+  if (link.dataset.action === 'note') openNote();
+  else if (link.dataset.answer === 'own') toggleOwn();
+  else toggleAnswer(link.dataset.answer);
+}
+
+function handoffMarkAndText(card, entry) {
+  const link = FIXED_LINKS.find((candidate) => candidate.dataset.answer === entry.answer);
+  if (!link) return [entry.answer, card.options[Number(entry.answer) - 1].text];
+  if (entry.answer === 'own') return [link.key, entry.text.trim().split('\n')[0]];
+  return [link.key, link.label];
+}
+
+function answerSummary(card) {
+  const [mark, text] = handoffMarkAndText(card, answers[card.id]);
+  return `${mark}  ${text}`;
+}
+
+const EXPORT_HEADINGS = ['Talk first', 'Do', 'Your answers', 'Not doing', 'Unanswered'];
+
+function exportHeadingFor(card) {
+  if (!isAnswered(card)) return 'Unanswered';
+  const { answer } = answers[card.id];
+  if (answer === 'talk') return 'Talk first';
+  if (answer === 'no') return 'Not doing';
+  if (answer === 'own') return 'Your answers';
+  return 'Do';
+}
+
+function exportField(label, text) {
+  const [firstLine, ...continuation] = text.trim().split('\n');
+  return [`  - ${label}: ${firstLine}`, ...continuation.map((line) => `    ${line}`)];
+}
+
+function exportCardLines(card, heading) {
+  const entry = answers[card.id] ?? {};
+  const lines = [`- ${card.id} — ${card.question}`];
+  if (heading === 'Do') lines.push(`  - option ${entry.answer}: ${card.options[Number(entry.answer) - 1].text}`);
+  if (heading === 'Your answers') lines.push(...exportField('answer', entry.text));
+  if ((entry.note ?? '').trim() !== '') lines.push(...exportField('note', entry.note));
+  return lines;
+}
+
+function exportMarkdown() {
+  const { deck } = window;
+  const lines = [`# ${deck.title} — decisions`];
+  for (const heading of EXPORT_HEADINGS) {
+    const cards = deck.cards.filter((card) => exportHeadingFor(card) === heading);
+    if (cards.length > 0) lines.push('', `## ${heading}`, ...cards.flatMap((card) => exportCardLines(card, heading)));
+  }
+  return lines.join('\n');
+}
+
+function createHandoffLine(card) {
+  const line = createElement('div', 'handoff-line');
+  if (isAnswered(card)) {
+    line.textContent = `${card.id}  ${answerSummary(card)}`;
+  } else {
+    line.append(`${card.id}  `, createElement('span', 'caret'));
+  }
+  return line;
+}
+
+function scrollBoxToLine(box, line) {
+  const padding = parseFloat(getComputedStyle(box).paddingTop);
+  const top = line.offsetTop - padding;
+  const bottom = line.offsetTop + line.offsetHeight + padding;
+  if (top < box.scrollTop) box.scrollTop = top;
+  else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
+}
+
+function refreshHandoff() {
+  const current = currentCard();
+  let currentLine = null;
+  const lines = [];
+  for (const card of state.deck.cards) {
+    if (card !== current && !isAnswered(card)) continue;
+    const line = createHandoffLine(card);
+    if (card === current) currentLine = line;
+    lines.push(line);
+  }
+  ui.handoffBox.replaceChildren(...lines);
+  if (currentLine) scrollBoxToLine(ui.handoffBox, currentLine);
+}
+
+function setPicked(button, picked) {
+  button.classList.toggle('picked', picked);
+  button.setAttribute('aria-pressed', String(picked));
+}
+
+function refreshFields(entry) {
+  const ownNeedsText = entry.answer === 'own' && (entry.text ?? '').trim() === '';
+  ui.ownField.hidden = entry.answer !== 'own';
+  ui.ownField.classList.toggle('needs-text', ownNeedsText);
+  ui.ownField.placeholder = ownNeedsText ? 'Write your answer' : 'Your answer';
+  if (entry.note) ui.noteShown = true;
+  ui.noteField.hidden = !ui.noteShown;
+}
+
+function refreshCount() {
+  ui.count.textContent = `${walkPosition() + 1} of ${walkLength()} · ${answeredCount()} answered`;
+}
+
+function refreshAnswerState() {
+  refreshCount();
+  if (state.view !== 'card') return;
+  const entry = answers[currentCard().id] ?? {};
+  for (const row of ui.rows) setPicked(row, entry.answer === row.dataset.answer);
+  ui.rows[0].classList.toggle('suggested', !entry.answer);
+  for (const link of ui.links) {
+    setPicked(link, link.dataset.answer ? entry.answer === link.dataset.answer : Boolean(entry.note));
+  }
+  refreshFields(entry);
+  refreshHandoff();
+}
+
+function createField(card, field, idPrefix, placeholder) {
+  const textarea = createElement('textarea', 'field');
+  textarea.id = `${idPrefix}-${card.id}`;
+  textarea.rows = 2;
+  textarea.placeholder = placeholder;
+  textarea.value = answers[card.id]?.[field] ?? '';
+  textarea.addEventListener('input', () => setText(card.id, field, textarea.value));
+  textarea.addEventListener('keydown', (event) => handleFieldKeydown(event, field));
+  return textarea;
+}
+
+function handleFieldKeydown(event, field) {
+  const textarea = event.target;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    textarea.blur();
+    return;
+  }
+  if (event.key !== 'Enter' || event.shiftKey) return;
+  event.preventDefault();
+  textarea.blur();
+  if (field === 'text' && textarea.value.trim() !== '') advance();
+}
+
+function exhibitForOption(card, optionIndex) {
+  return card.options[optionIndex].exhibit || card.exhibit;
+}
+
+function cardHasExhibit(card) {
+  return Boolean(card.exhibit) || card.options.some((option) => option.exhibit);
+}
+
+function createTerminalBlock(text, wrapped) {
+  return createElement('div', wrapped ? 'term mono wrapped' : 'term mono', text);
+}
+
+function createImage(src, alt) {
+  const image = createElement('img', 'exhibit-image');
+  image.src = src;
+  image.alt = alt;
+  return image;
+}
+
+function createPairSide(label, side) {
+  const wrapper = createElement('div', 'pair-side');
+  const content = side.text !== undefined ? createTerminalBlock(side.text, true) : createImage(side.src, side.alt);
+  wrapper.append(createElement('div', 'pair-label', label), content);
+  return wrapper;
+}
+
+function createHtmlExhibit(html) {
+  const host = createElement('div', 'html-host');
+  host.attachShadow({ mode: 'open' }).innerHTML = HTML_EXHIBIT_BASE_STYLE + html;
+  return host;
+}
+
+function createExhibitBody(exhibit) {
+  if (exhibit.type === 'terminal') return createTerminalBlock(exhibit.text, false);
+  if (exhibit.type === 'image') return createImage(exhibit.src, exhibit.alt);
+  if (exhibit.type === 'html') return createHtmlExhibit(exhibit.html);
+  const pair = createElement('div', 'pair');
+  pair.append(createPairSide('Before', exhibit.before), createPairSide('After', exhibit.after));
+  return pair;
+}
+
+function createExhibitNodes(exhibit) {
+  const nodes = [createExhibitBody(exhibit)];
+  if (exhibit.caption) nodes.push(createElement('div', 'caption', exhibit.caption));
+  return nodes;
+}
+
+function updateExhibit() {
+  if (!ui.slot) return;
+  const exhibit = exhibitForOption(currentCard(), state.highlighted);
+  ui.slot.replaceChildren(...(exhibit ? createExhibitNodes(exhibit) : []));
+  for (const { button, optionIndex } of ui.tabs) {
+    button.setAttribute('aria-selected', String(optionIndex === state.highlighted));
+  }
+}
+
+function highlightOption(optionIndex) {
+  if (optionIndex === state.highlighted) return;
+  if (!exhibitForOption(currentCard(), optionIndex)) return;
+  state.highlighted = optionIndex;
+  updateExhibit();
+}
+
+function createTabStrip(card) {
+  const strip = createElement('div', 'tabs');
+  strip.setAttribute('role', 'tablist');
+  ui.tabs = [];
+  card.options.forEach((option, optionIndex) => {
+    if (!exhibitForOption(card, optionIndex)) return;
+    const button = createButton('tab', `${optionIndex + 1} ${option.text}`);
+    button.setAttribute('role', 'tab');
+    button.addEventListener('click', () => highlightOption(optionIndex));
+    strip.append(button);
+    ui.tabs.push({ button, optionIndex });
+  });
+  return strip;
+}
+
+function createExhibitPane(card) {
+  const pane = createElement('section', 'pane exhibit-pane');
+  ui.slot = createElement('div', 'slot');
+  if (card.options.some((option) => option.exhibit)) pane.append(createTabStrip(card));
+  pane.append(ui.slot);
+  return pane;
+}
+
+function createMetaLine(card) {
+  const meta = createElement('div', 'meta');
+  if (card.group) meta.append(card.group);
+  if (card.proposed) {
+    if (card.group) meta.append(' · ');
+    meta.append(createElement('span', 'proposed', 'PROPOSED — unapproved'));
+  }
+  return meta;
+}
+
+function createConflictsLine(conflicts) {
+  const line = createElement('p', 'conflicts');
+  line.append(createElement('span', 'conflicts-label', 'Conflicts with:'), ` ${conflicts}`);
+  return line;
+}
+
+function createAnswerRow(option, optionIndex) {
+  const row = createButton('row');
+  row.dataset.answer = String(optionIndex + 1);
+  row.append(
+    createElement('span', 'key mono', String(optionIndex + 1)),
+    createElement('span', 'row-text', option.text),
+  );
+  if (optionIndex === 0) {
+    row.classList.add('suggested');
+    row.append(createElement('span', 'hint mono', 'Enter'));
+  }
+  row.addEventListener('click', () => toggleAnswer(row.dataset.answer));
+  row.addEventListener('mouseenter', () => highlightOption(optionIndex));
+  row.addEventListener('focus', () => highlightOption(optionIndex));
+  return row;
+}
+
+function createLinksRow() {
+  const links = createElement('div', 'links');
+  ui.links = [];
+  for (const { key, label, dataset } of FIXED_LINKS) {
+    const link = createButton('link');
+    Object.assign(link.dataset, dataset);
+    link.append(createElement('span', 'link-key mono', key), createElement('span', '', label));
+    link.addEventListener('click', () => activateLink(link));
+    links.append(link);
+    ui.links.push(link);
+  }
+  return links;
+}
+
+function createCardPane(card) {
+  const pane = createElement('section', 'pane card-pane');
+  const rowList = createElement('div', 'answers');
+  ui.rows = card.options.map(createAnswerRow);
+  rowList.append(...ui.rows);
+  ui.ownField = createField(card, 'text', 'own', 'Your answer');
+  ui.noteField = createField(card, 'note', 'note', 'Note');
+  ui.noteShown = false;
+  const extras = createElement('div');
+  extras.id = 'card-extras';
+  extras.append(ui.ownField, ui.noteField);
+  ui.handoffBox = createElement('div', 'handoff-box mono');
+  const handoff = createElement('div', 'handoff-slot');
+  handoff.id = 'handoff';
+  ui.syncStatus = createElement('span', 'caption', syncStatus());
+  ui.syncStatus.id = 'sync-status';
+  const handoffCaption = createElement('div', 'handoff-caption');
+  handoffCaption.append(createElement('div', 'caption', 'Handoff'), ui.syncStatus);
+  handoff.append(handoffCaption, ui.handoffBox);
+  pane.append(createMetaLine(card), createElement('div', 'where', card.where));
+  pane.append(createElement('h2', 'question', card.question), createElement('p', 'context', card.context));
+  if (card.conflicts) pane.append(createConflictsLine(card.conflicts));
+  pane.append(rowList, createLinksRow(), extras, handoff);
+  return pane;
+}
+
+function renderCard() {
+  const card = currentCard();
+  const hasExhibit = cardHasExhibit(card);
+  refreshNavigation();
+  ui.panes.classList.remove('overview-mode');
+  ui.panes.classList.toggle('solo', !hasExhibit);
+  ui.slot = null;
+  ui.tabs = [];
+  const panes = hasExhibit ? [createExhibitPane(card), createCardPane(card)] : [createCardPane(card)];
+  ui.panes.replaceChildren(...panes);
+  updateExhibit();
+  refreshAnswerState();
+}
+
+function goTo(index) {
+  state.view = 'card';
+  state.current = Math.max(0, Math.min(index, state.deck.cards.length - 1));
+  state.highlighted = 0;
+  renderCard();
+  window.scrollTo(0, 0);
+}
+
+function refreshNavigation() {
+  const inWalk = state.view !== 'overview';
+  const quickCardOpen = isQuickCardOpen();
+  ui.previous.disabled = !inWalk || (!quickCardOpen && walkPosition() === 0);
+  ui.previous.setAttribute('aria-label', quickCardOpen ? 'Back to quick approvals' : 'Previous card');
+  ui.next.disabled = !inWalk || quickCardOpen || walkPosition() === walkLength() - 1;
+  ui.overviewToggle.textContent = inWalk ? 'Overview' : state.viewBeforeOverview === 'quick' ? 'Back to quick approvals' : 'Back to card';
+  refreshCount();
+}
+
+function createOverviewRow(card, index) {
+  const row = createButton('overview-row');
+  row.id = `overview-row-${card.id}`;
+  row.classList.toggle('current', index === state.current && state.viewBeforeOverview !== 'quick');
+  const answered = isAnswered(card);
+  const answer = createElement('div', answered ? 'overview-row-answer' : 'overview-row-answer unanswered', answered ? answerSummary(card) : 'Unanswered');
+  const body = createElement('div', 'overview-row-body');
+  body.append(createElement('div', 'overview-row-question', card.question), answer);
+  row.append(createElement('span', 'overview-row-id mono', card.id), body);
+  row.addEventListener('click', () => goTo(index));
+  return row;
+}
+
+const COPY_LABEL = 'Copy handoff';
+const COPY_LABEL_COPIED = 'Copied';
+const COPY_LABEL_SELECTED = 'Selected — press ⌘C';
+const COPY_LABEL_RESET_MS = 2000;
+const NEXT_ACTION_SYNCED = 'Next: tell Claude you are done. It reads these answers from this page.';
+const NEXT_ACTION_PASTE = 'Next: copy the handoff and paste it into the CLI session.';
+
+function refreshConfirmRest() {
+  const unansweredCount = state.deck.cards.filter((card) => !isAnswered(card)).length;
+  ui.confirmRest.hidden = unansweredCount === 0;
+  ui.confirmRest.textContent = `Confirm the remaining ${unansweredCount} with the recommendation`;
+}
+
+function recommendCards(cardIds) {
+  confirmingRest = true;
+  for (const cardId of cardIds) setAnswer(cardId, '1');
+  confirmingRest = false;
+  if (syncState.on) queueBacklogWrites(cardIds);
+}
+
+function confirmRest() {
+  recommendCards(state.deck.cards.filter((card) => !isAnswered(card)).map((card) => card.id));
+}
+
+function refreshOverviewExtras() {
+  const status = syncStatus();
+  ui.exportBlock.textContent = exportMarkdown();
+  ui.overviewSyncStatus.textContent = status;
+  ui.nextAction.textContent = status === SYNC_STATUS_SYNCED ? NEXT_ACTION_SYNCED : NEXT_ACTION_PASTE;
+}
+
+function showCopyLabel(label) {
+  ui.copyExport.textContent = label;
+  clearTimeout(ui.copyLabelTimer);
+  ui.copyLabelTimer = setTimeout(() => {
+    ui.copyExport.textContent = COPY_LABEL;
+  }, COPY_LABEL_RESET_MS);
+}
+
+function selectExportBlock() {
+  const range = document.createRange();
+  range.selectNodeContents(ui.exportBlock);
+  const selection = getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function createCopyButton() {
+  const button = createButton('copy-button', COPY_LABEL);
+  button.id = 'copy-export';
+  button.addEventListener('click', copyHandoff);
+  return button;
+}
+
+async function copyHandoff() {
+  try {
+    await navigator.clipboard.writeText(exportMarkdown());
+    showCopyLabel(COPY_LABEL_COPIED);
+  } catch {
+    if (state.view !== 'overview') openOverview();
+    selectExportBlock();
+    ui.exportBlock.scrollIntoView({ block: 'nearest' });
+    showCopyLabel(COPY_LABEL_SELECTED);
+  }
+}
+
+function createOverviewExtras() {
+  const extras = createElement('div');
+  extras.id = 'overview-extras';
+  ui.exportBlock = createElement('pre', 'export-block mono');
+  ui.exportBlock.id = 'export';
+  ui.overviewSyncStatus = createElement('span', 'export-sync-status');
+  ui.overviewSyncStatus.id = 'overview-sync-status';
+  const row = createElement('div', 'export-row');
+  row.append(ui.overviewSyncStatus);
+  ui.nextAction = createElement('p', 'next-action');
+  ui.nextAction.id = 'next-action';
+  extras.append(createElement('h2', 'extras-heading', 'Handoff'), ui.exportBlock, row, ui.nextAction);
+  return extras;
+}
+
+function renderOverview() {
+  const total = state.deck.cards.length;
+  ui.overviewHeading.textContent = `${answeredCount()} of ${total} answered`;
+  ui.unansweredOnly.setAttribute('aria-pressed', String(state.unansweredOnly));
+  const rows = [];
+  state.deck.cards.forEach((card, index) => {
+    if (!state.unansweredOnly || !isAnswered(card)) rows.push(createOverviewRow(card, index));
+  });
+  if (rows.length === 0) rows.push(createElement('p', 'overview-empty', 'Every card is answered.'));
+  ui.overviewList.replaceChildren(...rows);
+  refreshConfirmRest();
+  refreshOverviewExtras();
+}
+
+function createOverview() {
+  ui.overviewHeading = createElement('h2', 'overview-heading');
+  ui.overviewHeading.id = 'overview-heading';
+  ui.unansweredOnly = createButton('quiet-button', 'Unanswered only');
+  ui.unansweredOnly.id = 'unanswered-only';
+  ui.unansweredOnly.addEventListener('click', () => {
+    state.unansweredOnly = !state.unansweredOnly;
+    renderOverview();
+  });
+  ui.overviewList = createElement('div', 'overview-list');
+  ui.overviewList.id = 'overview-list';
+  ui.confirmRest = createButton('copy-button confirm-rest');
+  ui.confirmRest.id = 'confirm-rest';
+  ui.confirmRest.addEventListener('click', confirmRest);
+  const overview = createElement('section', 'overview');
+  overview.id = 'overview';
+  overview.append(ui.overviewHeading, ui.unansweredOnly, ui.overviewList, ui.confirmRest, createOverviewExtras());
+  return overview;
+}
+
+function createQuickRow(card, index) {
+  const row = createButton('overview-row quick-row');
+  row.id = `quick-row-${card.id}`;
+  const answered = isAnswered(card);
+  const line = createElement('div', 'quick-row-line');
+  line.append(card.question, createElement('span', 'quick-row-arrow', ' → '), createElement('span', 'quick-row-recommendation', card.options[0].text));
+  const answer = createElement('div', answered ? 'overview-row-answer' : 'overview-row-answer unanswered', answered ? answerSummary(card) : 'Unanswered');
+  row.append(createElement('span', 'overview-row-id mono', card.id), line, answer);
+  row.addEventListener('click', () => goTo(index));
+  return row;
+}
+
+function unansweredQuickIds() {
+  return cardIndexes(true).map((index) => state.deck.cards[index]).filter((card) => !isAnswered(card)).map((card) => card.id);
+}
+
+function approveAllQuick() {
+  recommendCards(unansweredQuickIds());
+  openOverview();
+}
+
+function renderQuick() {
+  const quickCards = cardIndexes(true).map((index) => [state.deck.cards[index], index]);
+  const unansweredCount = unansweredQuickIds().length;
+  ui.quickCount.textContent = `${quickCards.filter(([card]) => isAnswered(card)).length} of ${quickCards.length} answered`;
+  ui.approveAll.replaceChildren(unansweredCount > 0 ? 'Approve all' : 'Continue to overview', createElement('span', 'hint mono', 'Enter'));
+  ui.quickList.replaceChildren(...quickCards.map(([card, index]) => createQuickRow(card, index)));
+}
+
+function createQuickView() {
+  ui.quickCount = createElement('p', 'next-action');
+  ui.quickCount.id = 'quick-count';
+  ui.approveAll = createButton('copy-button approve-all');
+  ui.approveAll.id = 'approve-all';
+  ui.approveAll.addEventListener('click', approveAllQuick);
+  ui.quickList = createElement('div', 'overview-list');
+  ui.quickList.id = 'quick-list';
+  const quick = createElement('section', 'overview');
+  quick.id = 'quick-approvals';
+  quick.append(createElement('h2', 'overview-heading', 'Quick approvals'), ui.quickCount, ui.approveAll, ui.quickList);
+  return quick;
+}
+
+function openQuick() {
+  const cardJustLeft = isQuickCardOpen() ? currentCard() : null;
+  state.view = 'quick';
+  refreshNavigation();
+  ui.panes.classList.remove('solo');
+  ui.panes.classList.add('overview-mode');
+  ui.panes.replaceChildren(ui.quick);
+  renderQuick();
+  (cardJustLeft ? document.getElementById(`quick-row-${cardJustLeft.id}`) : ui.approveAll).focus();
+  window.scrollTo(0, 0);
+}
+
+function refreshQuick() {
+  if (state.view === 'quick') renderQuick();
+}
+
+function openOverview() {
+  if (state.view !== 'overview') state.viewBeforeOverview = state.view;
+  state.view = 'overview';
+  refreshNavigation();
+  ui.panes.classList.remove('solo');
+  ui.panes.classList.add('overview-mode');
+  ui.panes.replaceChildren(ui.overview);
+  renderOverview();
+  window.scrollTo(0, 0);
+}
+
+function leaveOverview() {
+  if (state.viewBeforeOverview === 'quick') openQuick();
+  else goTo(state.current);
+}
+
+function toggleOverview() {
+  if (state.view === 'overview') leaveOverview();
+  else openOverview();
+}
+
+function refreshOverview() {
+  if (state.view === 'overview') renderOverview();
+}
+
+function createBackgroundDrawer(deck) {
+  const paragraphs = (deck.background ?? '').split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+  const links = deck.links ?? [];
+  if (paragraphs.length === 0 && links.length === 0) return null;
+  const drawer = document.createElement('details');
+  drawer.id = 'background';
+  drawer.className = 'background';
+  const summary = createElement('summary', 'quiet-button', 'Background');
+  summary.id = 'background-toggle';
+  const panel = createElement('div', 'background-panel');
+  panel.id = 'background-panel';
+  panel.append(...paragraphs.map((paragraph) => createElement('p', 'background-text', paragraph)));
+  if (links.length > 0) {
+    const list = createElement('ul', 'background-links');
+    for (const { title, url } of links) {
+      const anchor = createElement('a', 'background-link', title);
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener';
+      const item = createElement('li');
+      item.append(anchor);
+      list.append(item);
+    }
+    panel.append(list);
+  }
+  drawer.append(summary, panel);
+  return drawer;
+}
+
+function closeBackgroundOnOutsideClick(event) {
+  if (ui.background?.open && !ui.background.contains(event.target)) ui.background.open = false;
+}
+
+function dismissTopLayer() {
+  if (ui.background?.open) {
+    const focusWasInside = ui.background.contains(document.activeElement);
+    ui.background.open = false;
+    if (focusWasInside) ui.background.querySelector('summary').focus();
+    return true;
+  }
+  if (state.view === 'overview') {
+    leaveOverview();
+    return true;
+  }
+  if (!isQuickCardOpen()) return false;
+  openQuick();
+  return true;
+}
+
+function handleKeydown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  const origin = event.composedPath()[0];
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(origin.tagName)) return;
+  const key = event.key.toLowerCase();
+  if (ui.background?.open && key !== 'escape') return;
+  if (runKeyCommand(key, origin)) event.preventDefault();
+}
+
+function runKeyCommand(key, origin) {
+  if (key === 'o') toggleOverview();
+  else if (key === 'escape') return dismissTopLayer();
+  else if (state.view === 'overview') return false;
+  else if (key === 'arrowright') stepBy(1);
+  else if (key === 'arrowleft' || key === 'u') stepBy(-1);
+  else if (state.view === 'quick') return runQuickKey(key, origin);
+  else if (Object.hasOwn(KEY_ANSWERS, key)) toggleAnswer(KEY_ANSWERS[key]);
+  else if (hasOption(currentCard(), key)) toggleAnswer(key);
+  else if (key === 's') toggleOwn();
+  else if (key === 'n') openNote();
+  else if (key === 'enter' && !origin.closest?.(NATIVE_CONTROL_SELECTOR)) acceptSuggested();
+  else return false;
+  return true;
+}
+
+function runQuickKey(key, origin) {
+  if (key !== 'enter' || origin.closest?.(NATIVE_CONTROL_SELECTOR)) return false;
+  approveAllQuick();
+  return true;
+}
+
+function createNavButton(label, text, step) {
+  const button = createButton('nav-button', text);
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', () => stepBy(step));
+  return button;
+}
+
+function startApp(deck) {
+  state.deck = deck;
+  state.current = cardIndexes(false)[0] ?? 0;
+  state.highlighted = 0;
+  Object.assign(answers, readStoredAnswers(deck));
+  answerListeners.push(refreshAnswerState, refreshOverview, refreshQuick);
+  syncStatusListeners.push(refreshOverviewExtras);
+  ui.previous = createNavButton('Previous card', '‹', -1);
+  ui.next = createNavButton('Next card', '›', 1);
+  ui.count = createElement('span', 'count mono');
+  ui.panes = createElement('main', 'panes');
+  ui.overviewToggle = createButton('quiet-button', 'Overview');
+  ui.overviewToggle.id = 'overview-toggle';
+  ui.overviewToggle.addEventListener('click', toggleOverview);
+  ui.overview = createOverview();
+  ui.quick = createQuickView();
+  ui.copyExport = createCopyButton();
+  ui.background = createBackgroundDrawer(deck);
+  const step = createElement('div', 'step');
+  step.append(ui.previous, ui.count, ui.next);
+  const nav = createElement('div', 'nav');
+  if (ui.background) nav.append(ui.background);
+  nav.append(ui.overviewToggle, ui.copyExport, step);
+  const headerInner = createElement('div', 'header-inner');
+  headerInner.append(createElement('h1', 'deck-title', deck.title), nav);
+  const header = createElement('header', 'header');
+  header.append(headerInner);
+  app.className = 'running';
+  app.replaceChildren(header, ui.panes);
+  document.addEventListener('keydown', handleKeydown);
+  document.addEventListener('click', closeBackgroundOnOutsideClick);
+  if (cardIndexes(false).length > 0) renderCard();
+  else openQuick();
+}
+
+const SYNC_FATAL_CODES = ['invalid_argument', 'quota_exceeded', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed', 'transform_error'];
+const SYNC_BODY_FIELDS = ['answer', 'text', 'note', 'at'];
+const SYNC_READ_TIMEOUT_MS = 10000;
+const SYNC_TEXT_QUIET_MS = 800;
+const SYNC_RETRY_MIN_MS = 1000;
+const SYNC_RETRY_SPREAD_MS = 1000;
+const SYNC_STATUS_OFFLINE = 'This browser only';
+const SYNC_STATUS_SAVING = 'Saving…';
+const SYNC_STATUS_SYNCED = 'Synced';
+
+const syncState = { db: null, on: false, announced: SYNC_STATUS_OFFLINE, cards: {}, answerSeen: {}, backlog: [], backlogCardId: null };
+const syncStatusListeners = [showSyncStatus];
+
+function answersCollection(db) {
+  return db.collection(`decks/${state.deck.id}/answers`);
+}
+
+function retryDelayMs() {
+  return SYNC_RETRY_MIN_MS + Math.random() * SYNC_RETRY_SPREAD_MS;
+}
+
+function isRetryable(error) {
+  return !SYNC_FATAL_CODES.includes(error?.code);
+}
+
+function syncCard(cardId) {
+  syncState.cards[cardId] ??= { inFlight: false, wanted: false, retried: false, quietTimer: null, retryTimer: null };
+  return syncState.cards[cardId];
+}
+
+function hasPendingWrite(card) {
+  return card.inFlight || card.wanted || card.quietTimer !== null || card.retryTimer !== null;
+}
+
+function syncStatus() {
+  if (!syncState.on) return SYNC_STATUS_OFFLINE;
+  return Object.values(syncState.cards).some(hasPendingWrite) ? SYNC_STATUS_SAVING : SYNC_STATUS_SYNCED;
+}
+
+function showSyncStatus(text) {
+  if (ui.syncStatus) ui.syncStatus.textContent = text;
+}
+
+function announceSyncStatus() {
+  const text = syncStatus();
+  if (text === syncState.announced) return;
+  syncState.announced = text;
+  for (const listener of syncStatusListeners) listener(text);
+}
+
+function turnSyncOff() {
+  syncState.on = false;
+  for (const card of Object.values(syncState.cards)) {
+    clearTimeout(card.quietTimer);
+    clearTimeout(card.retryTimer);
+  }
+  syncState.cards = {};
+  syncState.backlog = [];
+  syncState.backlogCardId = null;
+  announceSyncStatus();
+}
+
+function syncBody(entry) {
+  return Object.fromEntries(SYNC_BODY_FIELDS.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]]));
+}
+
+async function writeCard(cardId) {
+  const card = syncCard(cardId);
+  card.wanted = false;
+  card.inFlight = true;
+  announceSyncStatus();
+  try {
+    await answersCollection(syncState.db).doc(cardId).set(syncBody(answers[cardId]));
+  } catch (error) {
+    card.inFlight = false;
+    if (syncState.on) handleWriteFailure(cardId, error);
+    return;
+  }
+  card.inFlight = false;
+  card.retried = false;
+  if (!syncState.on) return;
+  if (card.wanted && card.quietTimer === null) {
+    writeCard(cardId);
+    return;
+  }
+  releaseBacklogSlot(cardId);
+  announceSyncStatus();
+}
+
+function handleWriteFailure(cardId, error) {
+  const card = syncCard(cardId);
+  if (!isRetryable(error) || card.retried) {
+    turnSyncOff();
+    return;
+  }
+  card.retried = true;
+  card.retryTimer = setTimeout(() => {
+    card.retryTimer = null;
+    writeCard(cardId);
+  }, retryDelayMs());
+  announceSyncStatus();
+}
+
+function writeNextBacklogCard() {
+  if (syncState.backlogCardId !== null) return;
+  while (syncState.backlog.length > 0) {
+    const cardId = syncState.backlog.shift();
+    const card = syncCard(cardId);
+    if (!card.wanted || card.quietTimer !== null || card.inFlight || card.retryTimer !== null) continue;
+    syncState.backlogCardId = cardId;
+    writeCard(cardId);
+    return;
+  }
+}
+
+function releaseBacklogSlot(cardId) {
+  if (syncState.backlogCardId !== cardId) return;
+  syncState.backlogCardId = null;
+  writeNextBacklogCard();
+}
+
+function queueBacklogWrites(cardIds) {
+  for (const cardId of cardIds) syncCard(cardId).wanted = true;
+  syncState.backlog.push(...cardIds);
+  writeNextBacklogCard();
+}
+
+function writeCardWhenIdle(cardId) {
+  const card = syncCard(cardId);
+  if (!card.inFlight && card.retryTimer === null) writeCard(cardId);
+}
+
+function queueCardWrite(cardId, immediate) {
+  const card = syncCard(cardId);
+  card.wanted = true;
+  clearTimeout(card.quietTimer);
+  card.quietTimer = null;
+  if (immediate) {
+    writeCardWhenIdle(cardId);
+  } else {
+    card.quietTimer = setTimeout(() => {
+      card.quietTimer = null;
+      writeCardWhenIdle(cardId);
+    }, SYNC_TEXT_QUIET_MS);
+  }
+  announceSyncStatus();
+}
+
+function mirrorAnswerChange(cardId) {
+  if (!syncState.on) return;
+  const answer = answers[cardId]?.answer;
+  const answerChanged = answer !== syncState.answerSeen[cardId];
+  syncState.answerSeen[cardId] = answer;
+  if (confirmingRest) return;
+  queueCardWrite(cardId, answerChanged);
+}
+
+function readRemoteAnswers(db) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error('the answers read timed out'), { timedOut: true })), SYNC_READ_TIMEOUT_MS);
+    answersCollection(db).get()
+      .then((snapshot) => resolve(snapshot.docs.map((remote) => ({ id: remote.id, body: remote.data() }))), reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
+
+async function readRemoteAnswersRetryingOnce(db) {
+  try {
+    return await readRemoteAnswers(db);
+  } catch (error) {
+    if (error?.timedOut || !isRetryable(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs()));
+    return readRemoteAnswers(db);
+  }
+}
+
+function planMerge(remoteDocs) {
+  const remoteBodies = new Map(remoteDocs.map(({ id, body }) => [id, body]));
+  const plan = { take: [], write: [] };
+  for (const card of state.deck.cards) {
+    const local = answers[card.id];
+    const hasRemoteDocument = remoteBodies.has(card.id);
+    const remote = hasRemoteDocument ? sanitizeStoredEntry(card, remoteBodies.get(card.id)) : null;
+    if (hasRemoteDocument && !remote) {
+      if (!local) plan.take.push([card.id, { at: new Date().toISOString() }]);
+      plan.write.push(card.id);
+    } else if (remote && (!local || Date.parse(remote.at) > Date.parse(local.at))) plan.take.push([card.id, remote]);
+    else if (local && (!remote || Date.parse(local.at) > Date.parse(remote.at))) plan.write.push(card.id);
+  }
+  return plan;
+}
+
+function refreshFieldValues() {
+  if (state.view !== 'card') return;
+  const entry = answers[currentCard().id] ?? {};
+  for (const [field, textarea] of [['text', ui.ownField], ['note', ui.noteField]]) {
+    if (textarea !== document.activeElement) textarea.value = entry[field] ?? '';
+  }
+}
+
+function applyRemoteEntries(taken) {
+  if (taken.length === 0) return;
+  for (const [cardId, entry] of taken) answers[cardId] = entry;
+  tryPersistAnswers();
+  for (const [cardId] of taken) {
+    for (const listener of answerListeners) listener(cardId);
+  }
+  refreshFieldValues();
+}
+
+async function acquireDb() {
+  try {
+    return (await window.claude?.use('db')) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function startSync() {
+  const db = await acquireDb();
+  if (!db) return;
+  let remoteDocs;
+  try {
+    remoteDocs = await readRemoteAnswersRetryingOnce(db);
+  } catch {
+    return;
+  }
+  const plan = planMerge(remoteDocs);
+  syncState.db = db;
+  syncState.on = true;
+  applyRemoteEntries(plan.take);
+  for (const card of state.deck.cards) syncState.answerSeen[card.id] = answers[card.id]?.answer;
+  answerListeners.push(mirrorAnswerChange);
+  queueBacklogWrites(plan.write);
+  announceSyncStatus();
+}
+
+async function loadDeck() {
+  let deck;
+  try {
+    const response = await fetch('data.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    deck = await response.json();
+  } catch (error) {
+    showMessage(`data.json could not be loaded: ${error.message}`);
+    return;
+  }
+  const errors = validateDeck(deck);
+  if (errors.length > 0) {
+    showRejected(errors);
+    return;
+  }
+  document.title = deck.title;
+  window.deck = deck;
+  startApp(deck);
+  startSync();
+}
+
+loadDeck();
+</script>

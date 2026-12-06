@@ -1,0 +1,12 @@
+{
+  "name": "engram",
+  "description": "Memory, learning, and handoffs on native Claude Code primitives. Plain record files with one index per store, printed whole at session start; saved only through the capture skill after the user's yes.",
+  "author": {
+    "name": "Dan da Cunha"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/dan-cunha/engram",
+  "homepage": "https://github.com/dan-cunha/engram",
+  "keywords": ["memory", "context", "handoff", "learning", "context-management"],
+  "dependencies": ["torch", "chain"]
+}

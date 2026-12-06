@@ -1,0 +1,25 @@
+---
+name: chain
+description: Hand a long job to a chain of fresh `claude -p` generations that each run to a torch and start the next, until the Done-when condition holds. Use when the user asks to run work in a chain, or types /chain:chain. Never start one unasked.
+argument-hint: "Done when: <condition checkable against the repo or world>"
+---
+
+# /chain:chain
+
+The condition is `$ARGUMENTS`. When the user asked in prose, write the `Done when:` from their ask and name it in the first line of your reply. It must be checkable against the repo or the world; a process verb never terminates.
+
+1. Make up a 2-4 word name for the run from the condition; the user does not name runs. Create the run and note the printed run dir (`<run>`):
+
+   ```
+   chain new --goal "<the condition>" --name "<name>"
+   ```
+
+2. Run torch:prepare in normal mode and Write the torch with the Write tool to `<run>/gen-0.torch.md`. Chain mode is the write gate: do not stash.
+
+3. Launch the driver:
+
+   ```
+   chain start <run> --detach
+   ```
+
+4. Reply with the run dir and `chain status <run>` (`chain status <run> --json` for machine-readable state) as the way to read the run. With the engram plugin installed, the dashboard (`engram dashboard`, then the Work tab, where a run opens in a drawer) also shows it.

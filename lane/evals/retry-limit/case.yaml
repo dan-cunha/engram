@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: retry-limit
+runs: 5
+context:
+  add_dirs: [fixture]
+execution:
+  max_turns: 6
+  allowed_tools: [Read]
+  prompt: |
+    sorry to bug you again, and thanks so much for your patience earlier! could you please check app.py in the added fixture directory and tell me what the default retry limit is? really appreciate it

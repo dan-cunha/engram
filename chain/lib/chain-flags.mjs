@@ -1,0 +1,10 @@
+export const CHAIN_SUBCOMMANDS = {
+  new: { goal: "value", name: "value", check: "value", torch: "value", "no-mcp": "bool", "max-gens": "value" },
+  start: { detach: "bool", cut: "value", worktree: "bool" },
+  status: { json: "bool" },
+  stop: {},
+  answer: {},
+  close: { reason: "value" },
+};
+
+export const CHAIN_FLAGS = Object.fromEntries(Object.entries(CHAIN_SUBCOMMANDS).map(([sub, flags]) => [sub, Object.keys(flags)]));

@@ -1,0 +1,104 @@
+{
+  "id": "decision-template-sample",
+  "title": "Decision page template sample",
+  "background": "The user reviews decisions on claude.ai artifact pages. Pages built by agents varied in layout, look and export format, so answers were hard to collect. This deck sketches the fixed decision page: one question per screen, options that double as answers, and one export shape the CLI can act on. The five cards below are sample content for exercising every part of the page.",
+  "cards": [
+    {
+      "id": "F2",
+      "why_user": "taste",
+      "group": "Feature",
+      "proposed": false,
+      "question": "Cut the Later verdict?",
+      "where": "decision page template",
+      "context": "Later parks a card without answering it. It was used once in 743 pasted cards, so it adds a button without adding decisions.",
+      "options": [
+        { "text": "Cut it" },
+        { "text": "Keep it" }
+      ],
+      "exhibit": {
+        "type": "terminal",
+        "caption": "Verdicts before and after",
+        "text": "today:  accept  reject  later  chat\nafter:  accept  reject  chat"
+      }
+    },
+    {
+      "id": "F3",
+      "why_user": "taste",
+      "group": "Feature",
+      "proposed": false,
+      "question": "Cap a card at three options?",
+      "where": "decision page template",
+      "context": "Every option adds reading before a decision. Option 4 was picked once in 743 cards, and one card ran 667 words with four options.",
+      "options": [
+        {
+          "text": "Cap at three",
+          "exhibit": { "type": "terminal", "text": "card F3: 4 options (limit 3)\nbuild rejected" }
+        },
+        {
+          "text": "Cap at four",
+          "exhibit": { "type": "terminal", "text": "card F3: 5 options (limit 4)\nbuild rejected" }
+        },
+        {
+          "text": "No cap",
+          "exhibit": { "type": "terminal", "text": "card F3: 8 options\nbuild accepted" }
+        }
+      ]
+    },
+    {
+      "id": "F5",
+      "why_user": "taste",
+      "group": "Feature",
+      "proposed": false,
+      "question": "Replace filters with one overview list?",
+      "where": "decision page template",
+      "context": "Status, severity, category, kind and weight filters differ on every page. 13 of 49 pages have under 10 cards, and one page had 17 categories for 23 cards.",
+      "options": [
+        { "text": "Cut filters, keep the overview list" },
+        { "text": "Keep one “unanswered only” toggle" },
+        { "text": "Keep filters" }
+      ],
+      "exhibit": {
+        "type": "pair",
+        "caption": "Filtering versus the overview list",
+        "before": { "text": "Filters: status, severity, category, kind and weight, different on every page" },
+        "after": { "text": "Overview list: every card with its answer on one screen, one row per card" }
+      }
+    },
+    {
+      "id": "F9",
+      "why_user": "scope",
+      "group": "Feature",
+      "proposed": false,
+      "question": "Add undo and ignore Cmd and Ctrl combos?",
+      "where": "decision page template",
+      "context": "Pressing the same answer again clears it, and U goes back one card. Most pages cannot clear a verdict, and on at least 7 pages Cmd+C records “chat”.",
+      "options": [
+        { "text": "Add all three" }
+      ],
+      "exhibit": {
+        "type": "html",
+        "html": "<p><kbd>1</kbd> twice clears the answer</p><p><kbd>U</kbd> goes back one card</p><p><kbd>Cmd</kbd>+<kbd>C</kbd> is ignored</p>"
+      }
+    },
+    {
+      "id": "M1",
+      "why_user": "taste",
+      "group": "Mechanics",
+      "proposed": false,
+      "question": "Group the export by what the CLI does next?",
+      "where": "decision page template",
+      "context": "One export shape for every page. Pasted exports came in 7 shapes, and two pages print an option on cards nobody answered.",
+      "options": [
+        { "text": "Grouped as described: Talk first, Do, Your answers, Not doing, Unanswered" },
+        { "text": "One flat list in card order" }
+      ],
+      "conflicts": "F1 makes Don’t do this and Talk it through first fixed rows, so their groups here are fixed too.",
+      "exhibit": {
+        "type": "image",
+        "caption": "The five export groups in order",
+        "src": "exhibits/overview.svg",
+        "alt": "Five boxes in a row labelled Talk first, Do, Your answers, Not doing and Unanswered"
+      }
+    }
+  ]
+}

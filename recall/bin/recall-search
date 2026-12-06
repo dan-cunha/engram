@@ -1,0 +1,1012 @@
+#!/usr/bin/env python3
+"""Search Claude Code JSONL session transcripts and return structured results.
+
+Replaces the original bash+jq implementation. Stdlib only (argparse, json,
+datetime, pathlib, os, re). Python 3.9+.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+DEFAULT_LIMIT = 10
+PREVIEW_CHARS = 80
+SUMMARY_TEXT_CHARS = 400
+SUMMARY_KEY_INPUT_CHARS = 200
+FILE_TOOLS = {"Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Glob"}
+WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Tools whose result body can settle a claim, so their tails are kept longest
+# under budget pressure.
+EVIDENCE_TOOLS = {"Bash", "Task", "Agent", "Skill"}
+
+# Ledger mode: a summary tuned for auditing rather than retrieval. Two
+# differences carry the whole point. Assistant text is kept whole, because a
+# claim of success habitually lands in the last line of a long message — the
+# part a preview discards. Tool results keep a tail, because a status of "ok"
+# cannot tell "20/20 passed" from "0 tests collected".
+LEDGER_TEXT_CHARS = 4000
+LEDGER_KEY_INPUT_CHARS = 300
+LEDGER_RESULT_TAIL_CHARS = 400
+# ~22k tokens. Sized off a long tool-heavy session with two folded-in subagent
+# reports, which renders to ~75k chars: at 60k that session lost every command
+# tail, which is the evidence the audit exists to read.
+LEDGER_MAX_CHARS = 90000
+# Successive per-turn text caps tried when a session overruns --max-chars.
+LEDGER_TEXT_FALLBACKS = (1500, 600, 250)
+
+# Claude Code wrapper tags that leak into user content.
+#
+# Drop-whole: these are pure metadata (slash-command plumbing, hook markers,
+# system reminders) — their content is not what the user meant.
+#
+# Unwrap: keep the inner text, strip only the tags — for `command-args`
+# (actual user input to a slash command) and `ide_selection` (caret position).
+_DROP_TAGS = ("command-message", "command-name", "system-reminder", "user-prompt-submit-hook")
+_UNWRAP_TAGS = ("command-args", "ide_selection")
+
+_DROP_TAG_RE = re.compile(
+    r"<(" + "|".join(_DROP_TAGS) + r")\b[^>]*>.*?</\1>"
+    r"|<(?:" + "|".join(_DROP_TAGS) + r")\b[^>]*/?>",
+    re.DOTALL,
+)
+_UNWRAP_TAG_RE = re.compile(
+    r"</?(?:" + "|".join(_UNWRAP_TAGS) + r")\b[^>]*>",
+)
+
+
+def _strip_meta(text: str) -> str:
+    return _UNWRAP_TAG_RE.sub("", _DROP_TAG_RE.sub("", text))
+
+
+# ---- Config resolution ------------------------------------------------------
+
+def _has_jsonl(p: Path) -> bool:
+    if not p.is_dir():
+        return False
+    for _ in p.rglob("*.jsonl"):
+        return True
+    return False
+
+
+def resolve_projects_dir() -> Optional[Path]:
+    """Find the primary Claude Code projects dir. See resolve_all_projects_dirs()."""
+    dirs = resolve_all_projects_dirs()
+    return dirs[0] if dirs else None
+
+
+def resolve_all_projects_dirs() -> list[Path]:
+    """Find ALL Claude Code projects dirs across install layouts.
+
+    Sources:
+      1. $CLAUDE_CONFIG_DIR/projects
+      2. ~/.claude/projects
+      3. Every ~/.config/claude-code/*/projects that contains *.jsonl
+    """
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.resolve()
+        if rp not in seen and rp.is_dir():
+            seen.add(rp)
+            dirs.append(rp)
+
+    ccd = os.environ.get("CLAUDE_CONFIG_DIR")
+    if ccd:
+        _add(Path(ccd) / "projects")
+
+    _add(Path.home() / ".claude" / "projects")
+
+    parent = Path.home() / ".config" / "claude-code"
+    if parent.is_dir():
+        for child in sorted(parent.iterdir()):
+            candidate = child / "projects"
+            if _has_jsonl(candidate):
+                _add(candidate)
+
+    return dirs
+
+
+# ---- Time parsing -----------------------------------------------------------
+
+_DURATION_RE = re.compile(r"^(\d+)([hHdDwWmM])$")
+_UNIT_TO_DELTA = {
+    "h": lambda n: timedelta(hours=n),
+    "d": lambda n: timedelta(days=n),
+    "w": lambda n: timedelta(weeks=n),
+    "m": lambda n: timedelta(days=30 * n),  # months ~= 30d (stdlib has no calendar-month delta)
+}
+
+
+def parse_since(s: str) -> datetime:
+    m = _DURATION_RE.match(s)
+    if not m:
+        raise ValueError(f"Invalid duration: {s!r} (expected e.g. 1h, 2d, 1w, 3m)")
+    n, unit = int(m.group(1)), m.group(2).lower()
+    return datetime.now(timezone.utc) - _UNIT_TO_DELTA[unit](n)
+
+
+def parse_before(s: str) -> datetime:
+    # Accept YYYY-MM-DD or full ISO 8601.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return datetime.fromisoformat(s + "T23:59:59+00:00")
+    parsed = _parse_iso(s)
+    if parsed is None:
+        raise ValueError(f"Invalid --before date: {s!r}")
+    return parsed
+
+
+def _parse_iso(s: Any) -> Optional[datetime]:
+    if not isinstance(s, str):
+        return None
+    try:
+        # Python 3.9 doesn't accept a trailing Z; normalize first.
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+# ---- JSONL walk + stream ----------------------------------------------------
+
+def iter_jsonl_files(
+    projects_dir: Path,
+    since: Optional[datetime],
+    project_pattern: Optional[str],
+) -> Iterable[Path]:
+    """Walk the projects tree yielding JSONL files.
+
+    Skips anything under a `subagents/` directory. Pre-filters by mtime when
+    --since is set (cheap, approximate; the per-file timestamp check is
+    authoritative).
+    """
+    mtime_cutoff = since.timestamp() if since else None
+    pattern_cf = project_pattern.casefold() if project_pattern else None
+
+    for root, dirs, files in os.walk(projects_dir):
+        dirs[:] = [d for d in dirs if d != "subagents"]
+
+        if pattern_cf is not None:
+            parts = Path(root).relative_to(projects_dir).parts
+            if parts and pattern_cf not in parts[0].casefold():
+                dirs[:] = []
+                continue
+
+        for name in files:
+            if not name.endswith(".jsonl"):
+                continue
+            p = Path(root) / name
+            if mtime_cutoff is not None:
+                try:
+                    if p.stat().st_mtime < mtime_cutoff:
+                        continue
+                except OSError:
+                    continue
+            yield p
+
+
+def read_jsonl(path: Path) -> Iterable[dict]:
+    """Yield JSON objects from a JSONL file, skipping malformed lines."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    yield obj
+    except OSError:
+        return
+
+
+# ---- Turn classification ----------------------------------------------------
+
+def _content_blocks(msg: Any) -> list:
+    if not isinstance(msg, dict):
+        return []
+    c = msg.get("content")
+    if isinstance(c, list):
+        return [b for b in c if isinstance(b, dict)]
+    if isinstance(c, str):
+        return [{"type": "text", "text": c}]
+    return []
+
+
+def _is_real_user_turn(entry: dict) -> bool:
+    """A real human-typed turn, not a tool-result delivery.
+
+    Also skips entries whose content is exclusively Claude Code wrapper
+    metadata (e.g. `<command-message>` markers emitted when a slash command
+    fires) — those aren't what a user would mean when they say "my third
+    prompt in that session".
+    """
+    msg = entry.get("message") or {}
+    c = msg.get("content")
+    if isinstance(c, str):
+        stripped = re.sub(r"\s+", " ", _strip_meta(c)).strip()
+        return bool(stripped)
+    if isinstance(c, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+            return False
+        return bool(_collect_text(entry))
+    return False
+
+
+def _collect_text(entry: dict) -> str:
+    parts = []
+    for b in _content_blocks(entry.get("message")):
+        if b.get("type") == "text":
+            t = b.get("text") or ""
+            if t:
+                parts.append(t)
+    joined = " ".join(parts)
+    joined = _strip_meta(joined)
+    return re.sub(r"\s+", " ", joined).strip()
+
+
+# ---- Session record ---------------------------------------------------------
+
+def build_session_record(path: Path, entries: list) -> Optional[dict]:
+    """Summarize a JSONL session for search results. Returns None if the
+    session isn't substantive (needs at least one real user turn and one
+    assistant reply)."""
+    users_all = [e for e in entries if e.get("type") == "user"]
+    real_users = [e for e in users_all if _is_real_user_turn(e)]
+    assistants = [e for e in entries if e.get("type") == "assistant"]
+    turn_durations = [
+        e for e in entries
+        if e.get("type") == "system" and e.get("subtype") == "turn_duration"
+    ]
+
+    if not real_users or not assistants:
+        return None
+
+    parsed_ts = [_parse_iso(e.get("timestamp")) for e in entries]
+    parsed_ts = [t for t in parsed_ts if t is not None]
+    if not parsed_ts:
+        return None
+    started = min(parsed_ts)
+    ended = max(parsed_ts)
+
+    tool_uses: list[dict] = []
+    for a in assistants:
+        for b in _content_blocks(a.get("message")):
+            if b.get("type") == "tool_use":
+                tool_uses.append(b)
+    tools_used = sorted({b.get("name") for b in tool_uses if b.get("name")})
+
+    files_touched: list[str] = []
+    seen_files: set[str] = set()
+    for b in tool_uses:
+        if b.get("name") in FILE_TOOLS:
+            inp = b.get("input") or {}
+            fp = inp.get("file_path") or inp.get("path")
+            if isinstance(fp, str) and fp and fp not in seen_files:
+                seen_files.add(fp)
+                files_touched.append(fp)
+
+    skills: list[str] = []
+    seen_skills: set[str] = set()
+    for b in tool_uses:
+        if b.get("name") == "Skill":
+            s = (b.get("input") or {}).get("skill")
+            if isinstance(s, str) and s not in seen_skills:
+                seen_skills.add(s)
+                skills.append(s)
+
+    t_in = t_out = t_cc = t_cr = 0
+    for a in assistants:
+        usage = (a.get("message") or {}).get("usage") or {}
+        t_in += int(usage.get("input_tokens", 0) or 0)
+        t_out += int(usage.get("output_tokens", 0) or 0)
+        t_cc += int(usage.get("cache_creation_input_tokens", 0) or 0)
+        t_cr += int(usage.get("cache_read_input_tokens", 0) or 0)
+
+    models = [(a.get("message") or {}).get("model") for a in assistants]
+    models = [m for m in models if isinstance(m, str)]
+    model = Counter(models).most_common(1)[0][0] if models else "unknown"
+
+    duration_ms = sum(int(t.get("durationMs", 0) or 0) for t in turn_durations)
+
+    subagent_ids = {
+        a.get("agentId") for a in assistants
+        if a.get("isSidechain") is True and a.get("agentId")
+    }
+    subagent_count = len(subagent_ids)
+
+    previews: list[str] = []
+    for e in real_users:
+        text = _collect_text(e)
+        if len(text) >= 5:
+            previews.append(text[:PREVIEW_CHARS])
+        if len(previews) >= 10:
+            break
+
+    return {
+        "session_id": path.stem,
+        "file": str(path),
+        "started": started.astimezone(timezone.utc).isoformat(),
+        "ended": ended.astimezone(timezone.utc).isoformat(),
+        "duration_mins": duration_ms // 60000,
+        "model": model,
+        "total_tokens": {
+            "input": t_in,
+            "output": t_out,
+            "cache_creation": t_cc,
+            "cache_read": t_cr,
+        },
+        "turn_count": len(users_all),              # legacy, inflated; kept for compat
+        "user_turn_count": len(real_users),        # actual human turns
+        "tools_used": tools_used,
+        "files_touched": files_touched,
+        "user_message_previews": previews,
+        "skills_invoked": skills,
+        "subagent_count": subagent_count,
+    }
+
+
+# ---- Search filters ---------------------------------------------------------
+
+def apply_filters(
+    rec: dict,
+    entries: list,
+    keywords: list,
+    deep: bool,
+    file_pattern: Optional[str],
+    tool_name: Optional[str],
+    since: Optional[datetime],
+    before: Optional[datetime],
+) -> bool:
+    started = _parse_iso(rec["started"])
+    if since is not None and started is not None and started < since:
+        return False
+    if before is not None and started is not None and started > before:
+        return False
+
+    if tool_name and tool_name not in rec["tools_used"]:
+        return False
+
+    if file_pattern:
+        fp_cf = file_pattern.casefold()
+        if not any(fp_cf in f.casefold() for f in rec["files_touched"]):
+            return False
+
+    if keywords:
+        parts = []
+        for e in entries:
+            t = e.get("type")
+            if t == "user" and _is_real_user_turn(e):
+                parts.append(_collect_text(e))
+            elif deep and t == "assistant":
+                parts.append(_collect_text(e))
+        haystack = " ".join(parts).casefold()
+        if not all(k.casefold() in haystack for k in keywords):
+            return False
+
+    return True
+
+
+# ---- Summary mode -----------------------------------------------------------
+
+def _text_preview(text: str, limit: int) -> tuple:
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    if len(cleaned) <= limit:
+        return cleaned, False
+    return cleaned[:limit], True
+
+
+def _key_input(tool: str, inp: Any) -> str:
+    if not isinstance(inp, dict):
+        return ""
+    if tool == "Bash":
+        v = inp.get("command") or ""
+    elif tool in FILE_TOOLS:
+        v = inp.get("file_path") or inp.get("path") or inp.get("pattern") or ""
+    elif tool in {"Task", "Agent"}:
+        v = inp.get("prompt") or inp.get("description") or ""
+    elif tool == "Grep":
+        v = inp.get("pattern") or ""
+    elif tool == "Skill":
+        v = inp.get("skill") or ""
+    else:
+        v = next((str(val) for val in inp.values() if isinstance(val, str)), "")
+    v = re.sub(r"\s+", " ", str(v)).strip()
+    return v[:SUMMARY_KEY_INPUT_CHARS]
+
+
+def _result_text(tool_result: dict) -> tuple:
+    """Flatten a tool_result to (text, is_error)."""
+    content = tool_result.get("content")
+    is_error = bool(tool_result.get("is_error"))
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        pieces = []
+        for b in content:
+            if isinstance(b, dict) and b.get("type") == "text":
+                pieces.append(b.get("text") or "")
+        text = " ".join(pieces)
+    else:
+        text = ""
+    if not is_error and text.lstrip().lower().startswith("error:"):
+        is_error = True
+    return text, is_error
+
+
+def _result_status_and_size(tool_result: dict) -> tuple:
+    text, is_error = _result_text(tool_result)
+    return ("error" if is_error else "ok", len(text))
+
+
+def find_session_file(projects_dirs: list[Path], session_id: str) -> Optional[Path]:
+    target = f"{session_id}.jsonl"
+    for d in projects_dirs:
+        for p in d.rglob(target):
+            if "/subagents/" in p.as_posix():
+                continue
+            return p
+    return None
+
+
+def build_summary(path: Path) -> dict:
+    entries = list(read_jsonl(path))
+
+    # Index tool_results by tool_use_id so we can attach them to their call.
+    results_by_id: dict = {}
+    for e in entries:
+        if e.get("type") != "user":
+            continue
+        for b in _content_blocks(e.get("message")):
+            if b.get("type") == "tool_result":
+                tid = b.get("tool_use_id")
+                if isinstance(tid, str):
+                    results_by_id[tid] = b
+
+    assistants = [e for e in entries if e.get("type") == "assistant"]
+    real_users = [e for e in entries if e.get("type") == "user" and _is_real_user_turn(e)]
+
+    parsed_ts = [_parse_iso(e.get("timestamp")) for e in entries]
+    parsed_ts = [t for t in parsed_ts if t is not None]
+    started = min(parsed_ts).astimezone(timezone.utc).isoformat() if parsed_ts else None
+    ended = max(parsed_ts).astimezone(timezone.utc).isoformat() if parsed_ts else None
+
+    models = [(a.get("message") or {}).get("model") for a in assistants]
+    models = [m for m in models if isinstance(m, str)]
+    model = Counter(models).most_common(1)[0][0] if models else "unknown"
+
+    # Turns:
+    #   - a real user message starts a new turn
+    #   - assistant replies extend the running assistant turn (their tool_uses attach here)
+    #   - tool_result "user" entries are absorbed — they don't become their own turns
+    turns: list = []
+    current: Optional[dict] = None
+    turn_index = 0
+
+    def start_turn(role: str, entry: dict) -> dict:
+        nonlocal turn_index
+        preview, truncated = _text_preview(_collect_text(entry), SUMMARY_TEXT_CHARS)
+        turn = {
+            "turn_index": turn_index,
+            "timestamp": entry.get("timestamp"),
+            "role": role,
+            "text_preview": preview,
+            "truncated": truncated,
+            "tools": [],
+            "files": [],
+        }
+        turn_index += 1
+        return turn
+
+    for e in entries:
+        t = e.get("type")
+        if t == "user" and _is_real_user_turn(e):
+            if current is not None:
+                turns.append(current)
+            current = start_turn("user", e)
+            continue
+
+        if t == "assistant":
+            if current is None or current["role"] == "user":
+                if current is not None:
+                    turns.append(current)
+                current = start_turn("assistant", e)
+            else:
+                more_text = _collect_text(e)
+                if more_text:
+                    combined = (current["text_preview"] + " " + more_text).strip()
+                    current["text_preview"], trunc = _text_preview(combined, SUMMARY_TEXT_CHARS)
+                    current["truncated"] = current["truncated"] or trunc
+
+            for b in _content_blocks(e.get("message")):
+                if b.get("type") != "tool_use":
+                    continue
+                tool_name = b.get("name") or "?"
+                inp = b.get("input") or {}
+                tool_entry: dict = {
+                    "name": tool_name,
+                    "key_input": _key_input(tool_name, inp),
+                }
+                tr = results_by_id.get(b.get("id"))
+                if tr is not None:
+                    status, size = _result_status_and_size(tr)
+                    tool_entry["result_status"] = status
+                    tool_entry["result_size"] = size
+                current["tools"].append(tool_entry)
+
+                if tool_name in FILE_TOOLS:
+                    fp = inp.get("file_path") or inp.get("path")
+                    if isinstance(fp, str) and fp and fp not in current["files"]:
+                        current["files"].append(fp)
+
+    if current is not None:
+        turns.append(current)
+
+    return {
+        "session_id": path.stem,
+        "file": str(path),
+        "started": started,
+        "ended": ended,
+        "model": model,
+        "user_turn_count": len(real_users),
+        "turns": turns,
+    }
+
+
+# ---- Ledger mode ------------------------------------------------------------
+
+_GIT_ACTION_RE = re.compile(r"(?:^|[;&|]\s*)git\s+(commit|push|merge|rebase|reset|revert|tag|subtree)\b")
+_OUTWARD_RE = re.compile(r"(?:^|[;&|]\s*)(glab|gh|jira-api|jira)\b")
+_INTERRUPT_RE = re.compile(r"\[Request interrupted by user(?: for tool use)?\]")
+_CORRECTION_RE = re.compile(
+    r"^\s*(no[,.\s]|nope\b|not\s|don'?t\b|stop\b|wrong\b|actually\b|undo\b|revert\b|that'?s not\b)",
+    re.IGNORECASE,
+)
+
+
+def _result_tail(tool_result: dict, limit: int = LEDGER_RESULT_TAIL_CHARS) -> str:
+    text, _ = _result_text(tool_result)
+    cleaned = re.sub(r"\s+", " ", text).strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return "…" + cleaned[-limit:]
+
+
+def resolve_current_session(projects_dirs: list[Path]) -> Optional[Path]:
+    """The session running right now.
+
+    $CLAUDE_CODE_SESSION_ID is authoritative when set. Otherwise take the most
+    recently modified transcript — that is the live one, because the harness
+    appends to it as the session runs.
+    """
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if sid:
+        found = find_session_file(projects_dirs, sid)
+        if found is not None:
+            return found
+
+    newest: Optional[Path] = None
+    newest_mtime = -1.0
+    for d in projects_dirs:
+        for p in d.rglob("*.jsonl"):
+            if "/subagents/" in p.as_posix():
+                continue
+            try:
+                m = p.stat().st_mtime
+            except OSError:
+                continue
+            if m > newest_mtime:
+                newest_mtime, newest = m, p
+    return newest
+
+
+def subagent_files(path: Path) -> list:
+    """Spawned-agent transcripts for a session.
+
+    iter_jsonl_files() skips these on purpose — they are not sessions. An audit
+    wants them, because a claim relayed from a subagent and never re-checked is
+    exactly the kind of unverified assertion worth catching.
+    """
+    d = path.parent / path.stem / "subagents"
+    if not d.is_dir():
+        return []
+    return sorted(d.glob("*.jsonl"))
+
+
+def _collect_full_text(entry: dict) -> str:
+    """Like _collect_text but without the summary-mode length ceiling."""
+    parts = []
+    for b in _content_blocks(entry.get("message")):
+        if b.get("type") == "text":
+            t = b.get("text") or ""
+            if t:
+                parts.append(t)
+    return _strip_meta("\n".join(parts)).strip()
+
+
+def build_ledger(path: Path, include_subagents: bool = False) -> dict:
+    entries = list(read_jsonl(path))
+
+    results_by_id: dict = {}
+    for e in entries:
+        if e.get("type") != "user":
+            continue
+        for b in _content_blocks(e.get("message")):
+            if b.get("type") == "tool_result":
+                tid = b.get("tool_use_id")
+                if isinstance(tid, str):
+                    results_by_id[tid] = b
+
+    parsed_ts = [_parse_iso(e.get("timestamp")) for e in entries]
+    parsed_ts = [t for t in parsed_ts if t is not None]
+    started = min(parsed_ts).astimezone(timezone.utc).isoformat() if parsed_ts else None
+    ended = max(parsed_ts).astimezone(timezone.utc).isoformat() if parsed_ts else None
+
+    assistants = [e for e in entries if e.get("type") == "assistant"]
+    models = [(a.get("message") or {}).get("model") for a in assistants]
+    models = [m for m in models if isinstance(m, str)]
+    model = Counter(models).most_common(1)[0][0] if models else "unknown"
+
+    facts: dict = {
+        "files_written": [],
+        "files_read": [],
+        "commands": [],
+        "git_actions": [],
+        "outward_calls": [],
+    }
+    signals: dict = {"interruptions": [], "user_repeats": [], "corrections": []}
+
+    turns: list = []
+    current: Optional[dict] = None
+    turn_index = 0
+    prev_user_text: Optional[str] = None
+
+    def start_turn(role: str, entry: dict) -> dict:
+        nonlocal turn_index
+        turn = {
+            "turn_index": turn_index,
+            "timestamp": entry.get("timestamp"),
+            "role": role,
+            "text": _collect_full_text(entry),
+            "tools": [],
+        }
+        turn_index += 1
+        return turn
+
+    for e in entries:
+        t = e.get("type")
+
+        if t == "user" and _is_real_user_turn(e):
+            if current is not None:
+                turns.append(current)
+            current = start_turn("user", e)
+
+            text = current["text"]
+            idx = current["turn_index"]
+            if _INTERRUPT_RE.search(text):
+                signals["interruptions"].append(idx)
+            elif _CORRECTION_RE.match(text):
+                signals["corrections"].append(idx)
+            norm = re.sub(r"\s+", " ", text).strip().casefold()
+            if norm and norm == prev_user_text:
+                signals["user_repeats"].append(idx)
+            prev_user_text = norm
+            continue
+
+        if t != "assistant":
+            continue
+
+        if current is None or current["role"] == "user":
+            if current is not None:
+                turns.append(current)
+            current = start_turn("assistant", e)
+        else:
+            more = _collect_full_text(e)
+            if more:
+                current["text"] = (current["text"] + "\n" + more).strip()
+
+        for b in _content_blocks(e.get("message")):
+            if b.get("type") != "tool_use":
+                continue
+            tool_name = b.get("name") or "?"
+            inp = b.get("input") or {}
+            key_input = _key_input(tool_name, inp)[:LEDGER_KEY_INPUT_CHARS]
+            tool_entry: dict = {"name": tool_name, "key_input": key_input}
+
+            tr = results_by_id.get(b.get("id"))
+            if tr is not None:
+                status, size = _result_status_and_size(tr)
+                tool_entry["result_status"] = status
+                tool_entry["result_size"] = size
+                tool_entry["result_tail"] = _result_tail(tr)
+            else:
+                # No result block: the call never returned — interrupted,
+                # rejected, or still in flight. Never evidence of anything.
+                tool_entry["result_status"] = "none"
+            current["tools"].append(tool_entry)
+
+            if tool_name == "Bash":
+                cmd = inp.get("command") or ""
+                if cmd:
+                    facts["commands"].append(cmd[:LEDGER_KEY_INPUT_CHARS])
+                    if _GIT_ACTION_RE.search(cmd):
+                        facts["git_actions"].append(cmd[:LEDGER_KEY_INPUT_CHARS])
+                    if _OUTWARD_RE.search(cmd):
+                        facts["outward_calls"].append(cmd[:LEDGER_KEY_INPUT_CHARS])
+            elif tool_name.startswith("mcp__"):
+                facts["outward_calls"].append(f"{tool_name} {key_input}".strip())
+
+            fp = inp.get("file_path") or inp.get("path")
+            if isinstance(fp, str) and fp:
+                bucket = "files_written" if tool_name in WRITE_TOOLS else "files_read"
+                if tool_name in WRITE_TOOLS or tool_name == "Read":
+                    if fp not in facts[bucket]:
+                        facts[bucket].append(fp)
+
+    if current is not None:
+        turns.append(current)
+
+    ledger: dict = {
+        "session_id": path.stem,
+        "file": str(path),
+        "started": started,
+        "ended": ended,
+        "model": model,
+        "user_turn_count": sum(1 for t in turns if t["role"] == "user"),
+        "turns": turns,
+        "facts": facts,
+        "signals": signals,
+        "subagents": [],
+    }
+
+    if include_subagents:
+        for sp in subagent_files(path):
+            sub_entries = list(read_jsonl(sp))
+            sub_assistants = [x for x in sub_entries if x.get("type") == "assistant"]
+            final = ""
+            for x in reversed(sub_assistants):
+                final = _collect_full_text(x)
+                if final:
+                    break
+            ledger["subagents"].append({
+                "file": sp.name,
+                "turns": len(sub_assistants),
+                "final_text": final[:LEDGER_TEXT_CHARS],
+            })
+
+    return ledger
+
+
+def _keep_tail(tool: dict, mode: str) -> bool:
+    """Which result tails survive at a given degradation level.
+
+    "evidence" keeps the tails that can settle a claim — command output, and
+    any error regardless of tool. A Read tail only restates a file the auditor
+    can open, so it goes first.
+    """
+    if mode == "all":
+        return True
+    if mode == "none":
+        return False
+    return tool.get("name") in EVIDENCE_TOOLS or tool.get("result_status") == "error"
+
+
+def _render_ledger(ledger: dict, text_cap: int, tail_mode: str) -> str:
+    out: list = []
+    a = out.append
+
+    a(f"# Ledger — {ledger['session_id']}")
+    a("")
+    a(f"- file: `{ledger['file']}`")
+    a(f"- started: {ledger['started']}  ·  ended: {ledger['ended']}")
+    a(f"- model: {ledger['model']}  ·  user turns: {ledger['user_turn_count']}")
+    a("")
+
+    f = ledger["facts"]
+    a("## Facts")
+    a("")
+    a(f"- files written ({len(f['files_written'])}): " + (", ".join(f"`{x}`" for x in f["files_written"]) or "none"))
+    a(f"- files read ({len(f['files_read'])}): " + (", ".join(f"`{x}`" for x in f["files_read"]) or "none"))
+    a(f"- commands run: {len(f['commands'])}")
+    a(f"- git actions ({len(f['git_actions'])}): " + (" · ".join(f"`{x}`" for x in f["git_actions"]) or "none"))
+    a(f"- outward calls ({len(f['outward_calls'])}): " + (" · ".join(f"`{x}`" for x in f["outward_calls"]) or "none"))
+    a("")
+
+    s = ledger["signals"]
+    a("## Signals")
+    a("")
+    a(f"- interruptions: {len(s['interruptions'])} " + (f"(turns {', '.join(map(str, s['interruptions']))})" if s["interruptions"] else ""))
+    a(f"- user repeats: {len(s['user_repeats'])} " + (f"(turns {', '.join(map(str, s['user_repeats']))})" if s["user_repeats"] else ""))
+    a(f"- corrections: {len(s['corrections'])} " + (f"(turns {', '.join(map(str, s['corrections']))})" if s["corrections"] else ""))
+    a("")
+
+    if ledger["subagents"]:
+        a("## Subagents")
+        a("")
+        for sub in ledger["subagents"]:
+            a(f"### {sub['file']} ({sub['turns']} assistant turns)")
+            a("")
+            a(sub["final_text"] or "_(no final text)_")
+            a("")
+
+    a("## Turns")
+    a("")
+    for t in ledger["turns"]:
+        a(f"### [{t['turn_index']}] {t['role']} @ {t['timestamp']}")
+        a("")
+        text = t["text"]
+        if len(text) > text_cap:
+            text = text[:text_cap] + f"\n…[clipped, {len(t['text'])} chars total]"
+        a(text or "_(no text)_")
+        if t["tools"]:
+            a("")
+            for tool in t["tools"]:
+                line = f"- `{tool['name']}` {tool.get('key_input', '')}".rstrip()
+                status = tool.get("result_status", "none")
+                if status == "none":
+                    line += " → **no result** (interrupted/rejected)"
+                else:
+                    line += f" → {status} ({tool.get('result_size', 0)}b)"
+                a(line)
+                if tool.get("result_tail") and _keep_tail(tool, tail_mode):
+                    a(f"  - tail: `{tool['result_tail']}`")
+        a("")
+
+    return "\n".join(out)
+
+
+def render_ledger(ledger: dict, max_chars: int = LEDGER_MAX_CHARS) -> tuple:
+    """Render within budget, degrading in a fixed order.
+
+    Result tails go first, then the per-turn text cap steps down. Assistant
+    text is never dropped outright — it is the claim source, and an audit that
+    cannot see a claim cannot judge it.
+    """
+    for mode, label in (("all", "none"), ("evidence", "non_evidence_tails_dropped"), ("none", "tails_dropped")):
+        rendered = _render_ledger(ledger, LEDGER_TEXT_CHARS, mode)
+        if len(rendered) <= max_chars:
+            return rendered, {"degraded": label, "chars": len(rendered)}
+
+    for cap in LEDGER_TEXT_FALLBACKS:
+        rendered = _render_ledger(ledger, cap, "none")
+        if len(rendered) <= max_chars:
+            return rendered, {"degraded": f"tails_dropped+text_cap_{cap}", "chars": len(rendered)}
+
+    return rendered, {"degraded": "over_budget", "chars": len(rendered)}
+
+
+# ---- CLI --------------------------------------------------------------------
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="recall-search",
+        description=(
+            "Search Claude Code conversation history and return structured JSON.\n\n"
+            "Config dir precedence:\n"
+            "  1. $CLAUDE_CONFIG_DIR/projects\n"
+            "  2. ~/.claude/projects\n"
+            "  3. first ~/.config/claude-code/*/projects containing any *.jsonl"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("keywords", nargs="*", help="Case-insensitive AND-match against user messages.")
+    p.add_argument("--since", help="Time filter: 1h | 2d | 1w | 3m (relative to now).")
+    p.add_argument("--before", help="Upper time bound: YYYY-MM-DD or ISO 8601.")
+    p.add_argument("--file", dest="file_pattern", help="Substring match on files touched.")
+    p.add_argument("--tool", dest="tool_name", help="Exact tool name used in session.")
+    p.add_argument("--project", dest="project_pattern", help="Substring match on project dir name.")
+    p.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"Max results (default {DEFAULT_LIMIT}).")
+    p.add_argument(
+        "--deep",
+        action="store_true",
+        help="Also match keywords against assistant text (default: user messages only).",
+    )
+    p.add_argument(
+        "--summary",
+        metavar="SESSION_ID",
+        help="Emit a compact summary of one session. Use instead of reading raw JSONL.",
+    )
+    p.add_argument(
+        "--ledger",
+        nargs="?",
+        const="",
+        metavar="SESSION_ID",
+        help="Evidence ledger for one session (default: the current one). Full "
+             "assistant text + tool result tails, for auditing rather than recall.",
+    )
+    p.add_argument(
+        "--include-subagents",
+        action="store_true",
+        help="Fold spawned-agent transcripts into the ledger.",
+    )
+    p.add_argument(
+        "--max-chars",
+        type=int,
+        default=LEDGER_MAX_CHARS,
+        help=f"Ledger output budget (default {LEDGER_MAX_CHARS}).",
+    )
+    p.add_argument("--json", action="store_true", help="Emit the ledger as JSON instead of markdown.")
+    return p
+
+
+def main(argv: Optional[list] = None) -> int:
+    args = build_parser().parse_args(argv)
+
+    all_dirs = resolve_all_projects_dirs()
+    if not all_dirs:
+        print("[]")
+        return 0
+
+    if args.summary:
+        path = find_session_file(all_dirs, args.summary)
+        if path is None:
+            print(json.dumps({"error": "session_not_found", "session_id": args.summary}))
+            return 1
+        json.dump(build_summary(path), sys.stdout, ensure_ascii=False)
+        sys.stdout.write("\n")
+        return 0
+
+    if args.ledger is not None:
+        if args.ledger:
+            path = find_session_file(all_dirs, args.ledger)
+            if path is None:
+                print(json.dumps({"error": "session_not_found", "session_id": args.ledger}))
+                return 1
+        else:
+            path = resolve_current_session(all_dirs)
+            if path is None:
+                print(json.dumps({"error": "no_session_found"}))
+                return 1
+
+        ledger = build_ledger(path, include_subagents=args.include_subagents)
+        if args.json:
+            json.dump(ledger, sys.stdout, ensure_ascii=False)
+            sys.stdout.write("\n")
+            return 0
+
+        rendered, budget = render_ledger(ledger, max_chars=args.max_chars)
+        sys.stdout.write(rendered)
+        sys.stdout.write(
+            f"\n\n---\nbudget: {budget['chars']}/{args.max_chars} chars"
+            f"  ·  degraded: {budget['degraded']}\n"
+        )
+        return 0
+
+    since = parse_since(args.since) if args.since else None
+    before = parse_before(args.before) if args.before else None
+
+    results: list = []
+    for projects_dir in all_dirs:
+        for path in iter_jsonl_files(projects_dir, since, args.project_pattern):
+            entries = list(read_jsonl(path))
+            if not entries:
+                continue
+            rec = build_session_record(path, entries)
+            if rec is None:
+                continue
+            if not apply_filters(
+                rec, entries, args.keywords, args.deep,
+                args.file_pattern, args.tool_name, since, before,
+            ):
+                continue
+            results.append(rec)
+
+    results.sort(key=lambda r: r["started"], reverse=True)
+    results = results[: args.limit]
+    json.dump(results, sys.stdout, ensure_ascii=False)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

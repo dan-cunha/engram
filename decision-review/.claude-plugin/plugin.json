@@ -1,0 +1,12 @@
+{
+  "name": "decision-review",
+  "description": "Decision decks: a fixed page that asks the user for answers card by card, with a validator, quick approvals and synced answers",
+  "author": {
+    "name": "Dan da Cunha",
+    "url": "https://github.com/dan-cunha"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/dan-cunha/engram",
+  "homepage": "https://github.com/dan-cunha/engram",
+  "keywords": ["decisions", "review", "artifact", "triage"]
+}

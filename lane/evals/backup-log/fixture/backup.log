@@ -1,0 +1,8 @@
+2026-11-14 02:00:01 backup-db: starting nightly backup of orders_prod
+2026-11-14 02:00:03 backup-db: snapshot created (snap-7f3a)
+2026-11-14 02:00:04 backup-db: compressing snapshot
+2026-11-14 02:14:52 backup-db: compression done, 61.2 GiB
+2026-11-14 02:14:53 backup-db: uploading to s3://acme-backups/orders/2026-11-14/ (60 chunks)
+2026-11-14 02:31:10 backup-db: uploaded chunk 39/60
+2026-11-14 02:31:37 backup-db: uploaded chunk 40/60
+2026-11-14 02:32:02 backup-db: uploaded chunk 41/60

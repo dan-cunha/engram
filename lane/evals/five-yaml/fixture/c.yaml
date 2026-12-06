@@ -1,0 +1,2 @@
+# connection pool for the orders database
+pool: !include ../../shared/orders-db-pool.yaml

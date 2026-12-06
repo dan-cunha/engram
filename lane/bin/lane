@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# lane CLI shim — resolves its real location (even when symlinked onto PATH)
+# and hands off to the ESM implementation.
+set -e
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+if ! command -v node >/dev/null 2>&1; then
+  echo "ERROR: node not found on PATH — install Node 18+ to run lane" >&2
+  exit 1
+fi
+exec node "$DIR/../lib/cli.mjs" "$@"

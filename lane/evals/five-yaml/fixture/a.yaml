@@ -1,0 +1,4 @@
+# feature flags for the checkout service
+flags:
+  new_tax_engine: true
+  express_checkout: false

@@ -1,0 +1,12 @@
+{
+  "name": "recall",
+  "description": "Find, summarize, and resume past Claude Code conversations by keyword, time, files touched, or tools used",
+  "author": {
+    "name": "Dan da Cunha",
+    "url": "https://github.com/dan-cunha"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/dan-cunha/engram",
+  "homepage": "https://github.com/dan-cunha/engram",
+  "keywords": ["session", "recall", "history", "conversation"]
+}
