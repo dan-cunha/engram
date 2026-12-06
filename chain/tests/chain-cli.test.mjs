@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { spawnSync, execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { world, done, startRun, result, say, call, promptOf, chain, BIN } from "./chain-helpers.mjs";
+
+const CLI_PATH = fileURLToPath(new URL("../lib/cli.mjs", import.meta.url));
 
 test("CLI: new, status (last 20 assistant lines, cost, generation count), and stop", () => {
   const w = world();
@@ -99,6 +102,25 @@ test("CLI: answer appends under BLOCKED and resumes the loop in the foreground",
   done(w);
 });
 
+test("CLI: answer on a run whose driver is alive is refused before it touches the torch, the answer file or the pending list", () => {
+  const w = world();
+  const runDir = startRun(w);
+  const blocked = "# g\n\n## Next   BLOCKED: which branch?\n## Where  /proj\n";
+  writeFileSync(join(runDir, "gen-1.torch.md"), blocked);
+  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", CLI_PATH, "start", runDir], { stdio: "ignore" });
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+    const r = spawnSync(BIN, ["answer", "use", "main"], { cwd: w.proj, env: process.env, encoding: "utf8" });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`live driver, pid ${first.pid}`));
+    assert.equal(readFileSync(join(runDir, "gen-1.torch.md"), "utf8"), blocked);
+    assert.equal(existsSync(join(runDir, "ANSWER")), false);
+  } finally {
+    first.kill();
+  }
+  done(w);
+});
+
 test("CLI: chain treats JavaScript prototype property names as unknown subcommands, never as an answer", () => {
   const w = world();
   const runDir = startRun(w);
@@ -143,7 +165,7 @@ test("CLI: start and start --detach on a run whose driver is alive are refused n
   const w = world();
   const runDir = startRun(w, { budgets: { max_gens: 1 } });
   call(w, 1, { sh: `touch '${join(runDir, "DONE")}'` });
-  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "chain-driver-stand-in"], { stdio: "ignore" });
+  const first = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", CLI_PATH, "start", runDir], { stdio: "ignore" });
   try {
     writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
     for (const extra of [[], ["--detach"]]) {

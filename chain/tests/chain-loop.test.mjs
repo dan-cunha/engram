@@ -8,7 +8,8 @@ import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { repeatedNext } from "../lib/chain-torch.mjs";
 import { costSoFar, readDriverEvents } from "../lib/chain-log.mjs";
 import { runState, generationState } from "../lib/chain-runs.mjs";
-import { runChain, answerBlocked } from "../lib/chain-supervisor.mjs";
+import { fileURLToPath } from "node:url";
+import { runChain, answerBlocked, discardStaleLock } from "../lib/chain-supervisor.mjs";
 import { listStashes, listAllStashes } from "../../torch/lib/stash.mjs";
 import { world, done, startRun, result, say, heredoc, call, argsOf, promptOf, calls, harness, BIN } from "./chain-helpers.mjs";
 
@@ -723,13 +724,15 @@ test("loop: one attempt that reported no cost is enough to flag its generation",
   done(w);
 });
 
+const CLI_PATH = fileURLToPath(new URL("../lib/cli.mjs", import.meta.url));
 const liveProcess = (...argv) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...argv], { stdio: "ignore" });
+const driverStandIn = (runDir) => liveProcess(CLI_PATH, "start", runDir);
 
 test("loop: a run whose driver is alive is refused by a second start, which touches nothing of the first", async () => {
   const w = world();
   const runDir = startRun(w);
   call(w, 1, { sh: `touch '${join(runDir, "DONE")}'` });
-  const first = liveProcess("chain-driver-stand-in");
+  const first = driverStandIn(runDir);
   try {
     writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
     const h = harness();
@@ -747,11 +750,16 @@ test("loop: a run whose driver is alive is refused by a second start, which touc
   done(w);
 });
 
-test("loop: a stale driver.pid (dead pid, or a pid reused by a non-chain process) is taken over", async () => {
+test("loop: a stale driver.pid (dead pid, or a pid reused by any process that is not this run's driver) is taken over", async () => {
   const w = world();
-  const reused = spawn("sleep", ["30"], { stdio: "ignore" });
+  const reused = [
+    spawn("sleep", ["30"], { stdio: "ignore" }),
+    liveProcess("/home/u/.rustup/toolchains/stable/bin/rust-analyzer"),
+    liveProcess(CLI_PATH, "start", "/runs/some-other-run"),
+    liveProcess("tail", "-f", "/runs/this/driver.log", "chain"),
+  ];
   try {
-    for (const stalePid of [spawnSync("true").pid, reused.pid]) {
+    for (const stalePid of [spawnSync("true").pid, ...reused.map((p) => p.pid)]) {
       const runDir = startRun(w);
       writeFileSync(join(runDir, "driver.pid"), `${stalePid}\n`);
       call(w, calls(w) + 1, { sh: `touch '${join(runDir, "DONE")}'` });
@@ -759,7 +767,38 @@ test("loop: a stale driver.pid (dead pid, or a pid reused by a non-chain process
       assert.equal(existsSync(join(runDir, "driver.pid")), false);
     }
   } finally {
-    reused.kill();
+    reused.forEach((p) => p.kill());
+  }
+  done(w);
+});
+
+test("loop: a foreground driver started without a run dir, or by chain answer, still holds the lock", async () => {
+  const w = world();
+  for (const argv of [[CLI_PATH, "start"], [CLI_PATH, "answer", "use /x/y"]]) {
+    const runDir = startRun(w);
+    const first = liveProcess(...argv);
+    try {
+      writeFileSync(join(runDir, "driver.pid"), `${first.pid}\n`);
+      assert.equal((await runChain(runDir, harness().opts)).outcome, "refused");
+    } finally {
+      first.kill();
+    }
+  }
+  done(w);
+});
+
+test("loop: taking over a stale lock puts back a fresh lock that a racing start linked meanwhile", () => {
+  const w = world();
+  const runDir = startRun(w);
+  const racer = liveProcess(CLI_PATH, "start", runDir);
+  try {
+    writeFileSync(join(runDir, "driver.pid"), `${racer.pid}\n`);
+    discardStaleLock(runDir, spawnSync("true").pid);
+    assert.equal(readFileSync(join(runDir, "driver.pid"), "utf8").trim(), String(racer.pid));
+    discardStaleLock(runDir, racer.pid);
+    assert.equal(existsSync(join(runDir, "driver.pid")), false);
+  } finally {
+    racer.kill();
   }
   done(w);
 });

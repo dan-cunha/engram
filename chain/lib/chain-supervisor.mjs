@@ -1,7 +1,7 @@
 // chain driver. A loop with no context of its own: each generation is one
 // `claude -p "/goal ..."` run, the run dir is the only state, and the next
 // generation starts from the torch the last one wrote.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, linkSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, rmSync, linkSync, renameSync, openSync, closeSync, statSync, fstatSync, readSync, realpathSync, accessSync, constants } from "node:fs";
 import { join, basename, dirname, resolve, relative, delimiter } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,7 @@ import { driverEvent, appendDriverEvent } from "./driver-events.mjs";
 import {
   DRIVER_EVENTS_FILE, runKeyOf, createRunDir, writeRunJson, runJsonPath, createToolsDir, writeContract, readContract, driverLogPath, writeChildPid,
   clearChildPid, writeDriverPid, clearDriverPid, driverPidPath, isStopped, isDone, isClosed, isCleared, isAutotorch, writeClosed, writeStop, writeCleared, writeAnswer, clearDone, torchPath, logPath, errPath,
-  reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes, torchIndexes, reviewIndexes,
+  reviewPath, triagePath, writeTorch, markReview, markTriage, markNextRepeated, logIndexes,
 } from "./run-layout.mjs";
 import { ChainError, generationName, readChildPid, readDriverPid, readRun, cutThreshold, processAlive, chainConfig } from "./chain-core.mjs";
 import { newestTorch, isOpenBlock, blockedQuestion, insertAnswer, readTorch, blockedState, closedReason, blockTriage, stallCounts, repeatedNext, isStalledTorch } from "./chain-torch.mjs";
@@ -397,11 +397,18 @@ function stashFor(runDir, run, prefix, torch, kind, withPending = false) {
   saveTorch(run.cwd, { name: slugify(title), title, body, run: runKeyOf(runDir), kind });
 }
 
-// ps cannot tell a dead pid from a missing ps binary; the caller has already seen the pid alive, so an unreadable command counts as a driver.
-function isChainDriverProcess(pid) {
+// A driver is `cli.mjs start <this run>` (detached, possibly under caffeinate) or a foreground `cli.mjs start`/`answer`, whose run dir is implicit.
+// ps cannot tell a dead pid from a missing ps binary, so an unreadable command counts as a driver only while the pid is still alive.
+function isChainDriverProcess(pid, runDir) {
+  let command;
   try {
-    return /chain/.test(execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-  } catch { return true; }
+    command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch { return processAlive(pid); }
+  const at = command.indexOf(CLI_PATH);
+  if (at < 0) return false;
+  const args = command.slice(at + CLI_PATH.length).trim();
+  if (/^answer\b/.test(args)) return true;
+  return /^start\b/.test(args) && (args.includes(runDir) || !/\s\//.test(args));
 }
 
 // A detached driver is recorded under its launcher's pid (caffeinate or itself) until it claims the run under its own.
@@ -409,7 +416,7 @@ const ownDriverPids = () => [process.pid, process.ppid];
 
 function liveDriverPid(runDir) {
   const pid = readDriverPid(runDir);
-  if (!pid || ownDriverPids().includes(pid) || !processAlive(pid) || !isChainDriverProcess(pid)) return null;
+  if (!pid || ownDriverPids().includes(pid) || !processAlive(pid) || !isChainDriverProcess(pid, runDir)) return null;
   return pid;
 }
 
@@ -422,20 +429,38 @@ export function assertNoLiveDriver(runDir, prog = "engram chain") {
 }
 
 export function claimDriver(runDir, prog = "engram chain") {
-  const claimFile = `${driverPidPath(runDir)}.${process.pid}`;
+  const lockPath = driverPidPath(runDir);
+  const claimFile = `${lockPath}.${process.pid}`;
   writeFileSync(claimFile, `${process.pid}\n`);
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      try { linkSync(claimFile, driverPidPath(runDir)); return; } catch (e) { if (e.code !== "EEXIST") throw e; }
+      try { linkSync(claimFile, lockPath); return; } catch (e) {
+        if (e.code !== "EEXIST") throw new ChainError(`cannot take the driver lock on ${runDir}: ${e.message}`);
+      }
       const holder = readDriverPid(runDir);
       if (ownDriverPids().includes(holder)) { writeDriverPid(runDir, process.pid); return; }
       const live = liveDriverPid(runDir);
       if (live) throw liveDriverRefusal(runDir, live, prog);
-      if (readDriverPid(runDir) === holder) clearDriverPid(runDir);
+      discardStaleLock(runDir, holder);
     }
     throw new ChainError(`could not take the driver lock on ${runDir}; another start is racing for it`);
   } finally {
     rmSync(claimFile, { force: true });
+  }
+}
+
+// Renaming the lock away is atomic where read-then-delete is not: a racer that linked a fresh lock between our read and our delete is caught by the pid check on what we renamed, and its lock is put back.
+export function discardStaleLock(runDir, staleHolder) {
+  const lockPath = driverPidPath(runDir);
+  const taken = `${lockPath}.stale.${process.pid}`;
+  try { renameSync(lockPath, taken); } catch { return; }
+  try {
+    const grabbed = Number(readFileSync(taken, "utf8").trim()) || null;
+    if (grabbed !== staleHolder) {
+      try { linkSync(taken, lockPath); } catch {}
+    }
+  } finally {
+    rmSync(taken, { force: true });
   }
 }
 
@@ -646,7 +671,7 @@ export async function runChain(runDir, opts = {}) {
         emit("check-failed", { gen: n, code: verdict.code });
         clearDone(runDir);
         checkFailures += 1;
-        checkFailure = { ...verdict, count: checkFailures };
+        checkFailure = verdict;
         saveCheckFailure(runDir, checkFailure);
         if (!existsSync(reviewPath(runDir, n))) stalledGens += 1;
         n += 1;

@@ -120,6 +120,7 @@ function cmdClose(flags, pos, cwd) {
 
 async function cmdAnswer(pos, cwd, prog) {
   const runDir = resolveRun(undefined, cwd);
+  assertNoLiveDriver(runDir, prog);
   const torch = answerBlocked(runDir, pos.join(" ").trim());
   console.log(`answered gen-${torch}.torch.md; restarting ${runDir}`);
   return cmdStart({}, [runDir], cwd, prog);
