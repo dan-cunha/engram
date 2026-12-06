@@ -6,6 +6,7 @@ import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { projectKey } from "../lib/project-key.mjs";
 
 const HANDOFF = resolve(dirname(fileURLToPath(import.meta.url)), "..", "hooks", "session-handoff.mjs");
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "torch");
@@ -13,7 +14,7 @@ const LIVE_SESSION_VARS = ["CLAUDE_ENV_FILE", "ENGRAM_PANE_SESSION", "ENGRAM_ROO
 const today = () => new Date().toISOString().slice(0, 10);
 
 function stash(s, name, fm, body) {
-  const dir = join(s.cfg, "torch", "saved", "proj");
+  const dir = join(s.cfg, "torch", "saved", projectKey(s.proj));
   mkdirSync(dir, { recursive: true });
   const front = Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join("\n");
   writeFileSync(join(dir, `${name}.md`), `---\n${front}\n---\n${body}\n`);
@@ -71,7 +72,7 @@ test("an unreadable stash drops only the count line; the pended torch is still d
   const s = scaffold();
   const pane = { TMUX_PANE: "%9" };
   execFileSync(BIN, ["pend"], { cwd: s.proj, input: "# t\n## Next\nSay hi.\n", env: hookEnv(s, pane) });
-  mkdirSync(join(s.cfg, "torch", "saved", "proj", "broken.md"), { recursive: true });
+  mkdirSync(join(s.cfg, "torch", "saved", projectKey(s.proj), "broken.md"), { recursive: true });
   const ctx = run(s, "clear", pane);
   assert.ok(ctx.includes("## Next\nSay hi."), "the torch body survives the stash error");
   assert.ok(!ctx.includes("open thread"), "no count line when the stash dir cannot be read");

@@ -54,11 +54,11 @@ test("BOOL_FLAGS is the union of boolean flags plus help, and no flag is boolean
 
 test("flag allowlists derive from the declarations", () => {
   assert.deepEqual(CMD_FLAGS.stash.slice(0, 3), ["yes", "title", "name"]);
-  assert.deepEqual(CMD_FLAGS.chain, ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost", "detach", "cut", "worktree", "json", "reason"]);
+  assert.deepEqual(CMD_FLAGS.chain, ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost", "detach", "cut", "worktree", "json", "reason", "from"]);
   assert.deepEqual(SUBCOMMAND_FLAGS.chain, {
     new: ["goal", "name", "check", "torch", "no-mcp", "max-gens", "max-cost"],
     start: ["detach", "cut", "worktree", "max-gens", "max-cost"],
-    status: ["json"], stop: [], answer: [], close: ["reason"],
+    status: ["json"], stop: [], answer: [], close: ["reason"], migrate: ["from"],
   });
 });
 

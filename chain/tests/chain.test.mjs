@@ -14,7 +14,7 @@ import { runSettings, generationState, generationSummaries, runState, runSummary
 import {
   newRun, runChain, preflight, exclusivePids, buildPrompt, claudeArgs, childEnv, inspectGeneration, answerBlocked, contractText, clearRun,
 } from "../lib/chain-supervisor.mjs";
-import { chainRoot, runFiles } from "../lib/run-layout.mjs";
+import { chainRoot, runFiles, repoSlug } from "../lib/run-layout.mjs";
 import { driverEvent, appendDriverEvent } from "../lib/driver-events.mjs";
 import { listStashes, writeStash } from "../../torch/lib/stash.mjs";
 import { savedRoot } from "../../torch/lib/paths.mjs";
@@ -135,7 +135,7 @@ test("new writes run.json, contract.md with the run dir substituted, tools/, and
   process.env.CLAUDE_CODE_SESSION_ID = "origin-sess";
   const runDir = startRun(w, { torch: "# opener\n\n## Next   go\n", check: "true" });
   delete process.env.CLAUDE_CODE_SESSION_ID;
-  assert.match(runDir, new RegExp(`${w.cfg}/chain/proj/\\d{8}-\\d{6}$`));
+  assert.match(runDir, new RegExp(`${w.cfg}/chain/${repoSlug(w.proj)}/\\d{8}-\\d{6}$`));
   const run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
   assert.equal(run.goal, "Done when: the thing exists");
   assert.equal(run.check, "true");
@@ -935,15 +935,16 @@ function plantRun(slug, run, cwd, raw) {
 
 test("listRuns is newest first, this repo's slug only unless all, and skips dirs without a readable run.json", () => {
   const w = world();
-  plantRun("proj", "20260101-000000", w.proj);
-  plantRun("proj", "20260301-000000", w.proj);
-  plantRun("proj", "20260301-000000-2", w.proj);
-  plantRun("proj", "20260201-000000", w.proj, "{not json");
-  mkdirSync(join(chainRoot(), "proj", "20260401-000000"), { recursive: true });
+  const slug = repoSlug(w.proj);
+  plantRun(slug, "20260101-000000", w.proj);
+  plantRun(slug, "20260301-000000", w.proj);
+  plantRun(slug, "20260301-000000-2", w.proj);
+  plantRun(slug, "20260201-000000", w.proj, "{not json");
+  mkdirSync(join(chainRoot(), slug, "20260401-000000"), { recursive: true });
   plantRun("other", "20260315-000000", w.proj);
   assert.deepEqual(listRuns({ cwd: w.proj }).map((r) => r.run), ["20260301-000000-2", "20260301-000000", "20260101-000000"]);
   assert.deepEqual(listRuns({ cwd: w.proj, all: true }).map((r) => `${r.slug}/${r.run}`), [
-    "other/20260315-000000", "proj/20260301-000000-2", "proj/20260301-000000", "proj/20260101-000000",
+    "other/20260315-000000", `${slug}/20260301-000000-2`, `${slug}/20260301-000000`, `${slug}/20260101-000000`,
   ]);
   assert.deepEqual(listRuns({ cwd: join(w.base, "nowhere") }), []);
   done(w);
@@ -1018,7 +1019,7 @@ test("runSummary reports the run, marks, pids, cost and cut", () => {
   writeFileSync(join(runDir, "driver.pid"), `${process.pid}\n`);
   writeFileSync(join(runDir, "child.pid"), "999999999\n");
   const s = runSummary(runDir);
-  assert.equal(s.slug, "proj");
+  assert.equal(s.slug, repoSlug(w.proj));
   assert.equal(s.run, runDir.split("/").at(-1));
   assert.equal(s.dir, runDir);
   assert.equal(s.goal, "Done when: the thing exists");

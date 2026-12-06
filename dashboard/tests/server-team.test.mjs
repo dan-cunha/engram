@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 import { questionHash } from "../../chain/lib/chain-torch.mjs";
 import { serve, refuseBind, SECURITY } from "../lib/server.mjs";
 import { DASHBOARD_DEFAULTS } from "../lib/work-read.mjs";
@@ -170,7 +171,7 @@ test("team reads: bodies are scrubbed, the same admin bodies are not", async () 
   const team = await onTeam("/api/chain/runs?all=1");
   const admin = await onAdmin("/api/chain/runs?all=1");
   assert.equal(JSON.parse(team.text).repo, "[email]-[redacted]");
-  assert.equal(JSON.parse(admin.text).repo, REPO_NAME);
+  assert.equal(JSON.parse(admin.text).repo, projectKey(join(base, REPO_NAME)));
   const teamDetail = (await onTeam(SEED_DETAIL)).text;
   const teamWork = (await onTeam("/api/work")).text;
   const adminDetail = (await onAdmin(SEED_DETAIL)).text;
