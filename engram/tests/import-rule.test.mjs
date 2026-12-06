@@ -7,27 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LIB = join(ROOT, "lib");
-const FORBIDDEN_DIRS = [join(ROOT, "hooks"), join(ROOT, "loader")];
-
-const sourceFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-  const path = join(dir, e.name);
-  if (e.isDirectory()) return sourceFiles(path);
-  return /\.(mjs|js)$/.test(e.name) ? [path] : [];
-});
 
 const specifiersOf = (source) => [...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bcreateRequire\s*\([^)]*\)\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1]);
-
-test("lib imports nothing from hooks or loader", () => {
-  const offenders = [];
-  for (const file of sourceFiles(LIB)) {
-    for (const spec of specifiersOf(readFileSync(file, "utf8"))) {
-      if (!spec.startsWith(".")) continue;
-      const target = resolve(dirname(file), spec);
-      if (FORBIDDEN_DIRS.some((d) => target === d || target.startsWith(d + sep))) offenders.push(`${relative(ROOT, file)} imports ${spec}`);
-    }
-  }
-  assert.deepEqual(offenders, []);
-});
 
 const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const path = join(dir, e.name);

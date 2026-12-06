@@ -1,4 +1,4 @@
-// engram CLI integration tests — dashboard. Run: node --test tests/
+// dashboard CLI integration tests — dashboard. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync } from "node:fs";
@@ -58,7 +58,7 @@ test("dashboard --on tunnels to the host's dashboard and opens it on a local por
   const fwd = args[args.indexOf("-L") + 1].match(/^(\d+):127\.0\.0\.1:61000$/);
   assert.ok(fwd, `forwards a local port to remote 61000: ${args.join(" ")}`);
   assert.equal(args.at(-2), "box");
-  assert.match(args.at(-1), /^cd ~ && \{ .*security unlock-keychain; \}; engram dashboard --no-open --port 61000$/);
+  assert.match(args.at(-1), /^cd ~ && \{ .*security unlock-keychain; \}; dashboard dashboard --no-open --port 61000$/);
   const opened = readFileSync(openedFile, "utf8").trim();
   assert.equal(opened, `http://127.0.0.1:${fwd[1]}/#t=abc123`, "opens the local end of the tunnel");
   assert.match(out, new RegExp(`127\\.0\\.0\\.1:${fwd[1]}/#t=abc123  \\(box\\)`));

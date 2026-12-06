@@ -11,7 +11,7 @@ const ENGRAM_TIMEOUT_MS = 30000;
 
 function engramFailure(command, err, stderr, timeoutMs) {
   if (err.code === "ENOENT") return "project directory missing";
-  if (err.killed || err.code === "ETIMEDOUT") return `engram ${command} timed out after ${timeoutMs / 1000}s`;
+  if (err.killed || err.code === "ETIMEDOUT") return `dashboard ${command} timed out after ${timeoutMs / 1000}s`;
   const lines = String(stderr || "").split("\n").map((l) => l.trim()).filter(Boolean);
   return lines.find((l) => /^\w*Error\b.*:/.test(l)) ?? lines[0] ?? err.message;
 }
@@ -33,7 +33,7 @@ export function existingDir(dir) {
   return candidate;
 }
 
-const noJson = (command, status, signal) => new Error(`engram ${command} printed no JSON (${signal ? `killed by ${signal}` : `exit ${status}`})`);
+const noJson = (command, status, signal) => new Error(`dashboard ${command} printed no JSON (${signal ? `killed by ${signal}` : `exit ${status}`})`);
 
 export function runEngram(cwd, args, input = "", timeoutMs = ENGRAM_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {

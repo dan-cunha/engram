@@ -112,14 +112,14 @@ test("with chain nowhere to be found, the error says it is not installed and nam
   assert.ok(error.includes(join(sb.cfg, "plugins", "installed_plugins.json")));
 });
 
-test("engram chain passes argv, stdin, stderr and the exit code through, speaking as engram chain", (t) => {
+test("dashboard chain passes argv, stdin, stderr and the exit code through, speaking as dashboard chain", (t) => {
   const sb = sandbox(t);
   const stub = sb.makeStub(join(sb.base, "stub"));
   const r = runEngram(sb, ["chain", "new", "--goal", "Done when: x"], { input: "piped", env: { CHAIN_CLI: stub, STUB_EXIT: "3" } });
   assert.equal(r.code, 3);
   assert.deepEqual(r.stub.argv, ["new", "--goal", "Done when: x"]);
   assert.equal(r.stub.stdin, "piped");
-  assert.equal(r.stub.prog, "engram chain");
+  assert.equal(r.stub.prog, "dashboard chain");
   assert.match(r.stderr, /stub-stderr/);
 });
 
@@ -133,7 +133,7 @@ test("the chain CLI runs in the directory engram acts on", (t) => {
   assert.equal(r.stub.serverCwd, elsewhere);
 });
 
-test("autotorch-state, autotorch-root and config autofire are forwarded as chain commands, without the engram chain voice", (t) => {
+test("autotorch-state, autotorch-root and config autofire are forwarded as chain commands, without the dashboard chain voice", (t) => {
   const sb = sandbox(t);
   const env = { CHAIN_CLI: sb.makeStub(join(sb.base, "stub")) };
   const state = runEngram(sb, ["autotorch-state", "--json", "p1", "p2"], { env });
@@ -150,11 +150,11 @@ test("a call without --json gets engram's usage and exit 1, with no chain CLI ru
     const r = runEngram(sb, args, { env });
     assert.equal(r.code, 1, args.join(" "));
     assert.equal(r.stub, null, args.join(" "));
-    assert.match(r.stderr, /^ {2}engram (config|autotorch-state|autotorch-root)/, args.join(" "));
+    assert.match(r.stderr, /^ {2}dashboard (config|autotorch-state|autotorch-root)/, args.join(" "));
   }
 });
 
-test("engram chain start --detach returns while the detached driver it left behind is still alive", (t) => {
+test("dashboard chain start --detach returns while the detached driver it left behind is still alive", (t) => {
   const sb = sandbox(t);
   const env = { CHAIN_CLI: sb.makeStub(join(sb.base, "stub")), STUB_MODE: "detach" };
   const began = Date.now();
@@ -202,11 +202,11 @@ for (const [signal, code] of [["SIGTERM", 143], ["SIGINT", 130]]) {
   });
 }
 
-test("a nested engram forward does not inherit the engram chain voice", (t) => {
+test("a nested dashboard forward does not inherit the engram chain voice", (t) => {
   const sb = sandbox(t);
   const env = { CHAIN_CLI: sb.makeStub(join(sb.base, "stub")), CHAIN_PROG: "engram chain" };
   assert.equal(runEngram(sb, ["autotorch-root", "--json"], { env }).stub.prog, null);
-  assert.equal(runEngram(sb, ["chain", "status"], { env }).stub.prog, "engram chain");
+  assert.equal(runEngram(sb, ["chain", "status"], { env }).stub.prog, "dashboard chain");
 });
 
 test("a deleted working directory is reported as the missing directory, not as a chain CLI failure", (t) => {
@@ -295,7 +295,7 @@ test("engram with no chain anywhere: chain commands say it is not installed and 
   }
   const help = runEngram(["chain", "--help"]);
   assert.equal(help.code, 0);
-  assert.match(help.stdout, /engram chain/);
+  assert.match(help.stdout, /dashboard chain/);
   assert.equal(runEngram(["help"]).code, 0);
   assert.equal(runEngram(["state", "--json"], { TORCH_CLI: sb.makeStub(join(sb.base, "torch"), "console.log('[]');") }).code, 0);
 });
@@ -341,7 +341,7 @@ test("a chain plugin whose dashboard API fails to load degrades to the no-chain 
   assert.equal(r.stderr.trim().split("\n").length, 1);
 });
 
-test("engram chain status --json from the plugin cache layout finds chain through installed_plugins.json", (t) => {
+test("dashboard chain status --json from the plugin cache layout finds chain through installed_plugins.json", (t) => {
   const sb = sandbox(t);
   const engram = join(sb.base, "cache", "local", "engram", "0.1.0");
   const chain = join(sb.base, "cache", "local", "chain", "0.1.0");

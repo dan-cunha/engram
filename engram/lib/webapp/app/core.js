@@ -98,7 +98,7 @@
       lastHtml = "";
       app.innerHTML = '<div class="notice"><p class="err">Could not load: ' + esc(e.message) + "</p>"
         + (e.status !== 403 ? "" : TEAM ? "<p>The dashboard refused this address. Open it at the address you were given.</p>"
-          : "<p>Open the full link <code>engram dashboard</code> printed once (it ends in <code>#t=…</code>); this browser remembers it after that.</p>") + "</div>";
+          : "<p>Open the full link <code>dashboard dashboard</code> printed once (it ends in <code>#t=…</code>); this browser remembers it after that.</p>") + "</div>";
     });
   }
 

@@ -1,4 +1,4 @@
-// engram dashboard server integration tests. Spawns bin/engram dashboard against
+// engram dashboard server integration tests. Spawns bin/dashboard dashboard against
 // a temp store and drives the JSON API. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ import { writeStash } from "../../torch/lib/stash.mjs";
 import { fillStarter, chainStarters } from "../lib/work.mjs";
 import { dashboardState } from "../lib/state.mjs";
 
-const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "engram");
+const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dashboard");
 const savedDirOf = (e, folder = "proj") => join(e.cfg, "torch", "saved", folder);
 
 function fixture() {

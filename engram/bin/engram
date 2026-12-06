@@ -9,4 +9,4 @@ while [ -h "$SOURCE" ]; do
   [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
 done
 DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
-exec node "$DIR/../lib/cli.mjs" "$@"
+exec node "$DIR/../lib/handoff-cli.mjs" "$@"

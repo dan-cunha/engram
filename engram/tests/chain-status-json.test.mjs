@@ -1,4 +1,4 @@
-// engram chain status --json is the same door as chain status --json. Run: node --test tests/
+// dashboard chain status --json is the same door as chain status --json. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { world, done, startRun, BIN as CHAIN_BIN } from "../../chain/tests/chain
 
 const run = (bin, w, args) => spawnSync(bin, args, { cwd: w.proj, env: process.env, encoding: "utf8" });
 
-test("engram chain status --json prints the same JSON as chain status --json", () => {
+test("dashboard chain status --json prints the same JSON as chain status --json", () => {
   const w = world();
   const runDir = startRun(w);
   for (const args of [["status", "--json"], ["status", "--json", runDir]]) {
@@ -19,11 +19,11 @@ test("engram chain status --json prints the same JSON as chain status --json", (
   done(w);
 });
 
-test("engram chain status --json <unknown> prints nothing on stdout and exits 1", () => {
+test("dashboard chain status --json <unknown> prints nothing on stdout and exits 1", () => {
   const w = world();
   const out = run(ENGRAM_BIN, w, ["chain", "status", "--json", "no-such-run"]);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, "");
-  assert.match(out.stderr, /engram chain: no chain run "no-such-run"/);
+  assert.match(out.stderr, /dashboard chain: no chain run "no-such-run"/);
   done(w);
 });

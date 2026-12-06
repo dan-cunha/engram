@@ -192,7 +192,7 @@ test("config <section> --json prints the merged section; a blank autofire user_n
   for (const args of [["config", "prepare"], ["config", "bogus", "--json"], ["config", "--json"]]) {
     const r = engJson(e, args);
     assert.deepEqual([r.code, r.json], [1, null], args.join(" "));
-    assert.match(r.stderr, /engram config <prepare\|autofire> --json/);
+    assert.match(r.stderr, /dashboard config <prepare\|autofire> --json/);
   }
   rmSync(e.base, { recursive: true, force: true });
 });
@@ -212,7 +212,7 @@ test("autotorch-state --json prints each pane key's state, a pane with no state 
   assert.deepEqual(engJson(e, ["autotorch-state", "--json"]).json, {});
   const bare = engJson(e, ["autotorch-state", armed]);
   assert.deepEqual([bare.code, bare.json], [1, null]);
-  assert.match(bare.stderr, /engram autotorch-state --json/);
+  assert.match(bare.stderr, /dashboard autotorch-state --json/);
   rmSync(e.base, { recursive: true, force: true });
 });
 
@@ -223,6 +223,6 @@ test("autotorch-root --json prints the auto-torch root under the config dir, and
   assert.deepEqual(r.json, { root: join(e.cfg, "autotorch") });
   const bare = engJson(e, ["autotorch-root"]);
   assert.deepEqual([bare.code, bare.json], [1, null]);
-  assert.match(bare.stderr, /engram autotorch-root --json/);
+  assert.match(bare.stderr, /dashboard autotorch-root --json/);
   rmSync(e.base, { recursive: true, force: true });
 });

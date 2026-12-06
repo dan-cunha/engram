@@ -115,6 +115,18 @@ test("Bash `engram stash` gated; read subcommands pass", () => {
   assert.equal(decide(bash("engram fit body && engram stash ls")), null);
 });
 
+test("Bash `dashboard stash` and `dashboard resume` are gated exactly like the engram spellings", () => {
+  assert.equal(decide(bash('dashboard stash --yes "x"')), "ask");
+  assert.equal(decide(bash("dashboard resume my-slug")), "ask");
+  assert.equal(decide(bash("cd /x && /usr/local/bin/dashboard stash --yes x")), "ask");
+  assert.equal(decide(bash("dashboard stash ls")), null);
+  assert.equal(decide(bash("dashboard resume")), null);
+  assert.equal(decide(bash("dashboard dashboard --no-open")), null);
+  assert.equal(decide(bash("dashboard api /api/ping")), null);
+  assert.equal(decide(bash("dashboard state --json")), null);
+  assert.equal(decide(bash("my-dashboard stash --yes x")), null);
+});
+
 test("engram write subcommands match only at command position", () => {
   // real invocations at a command boundary → gated
   assert.equal(decide(bash("cd /x && engram stash --yes x")), "ask");
@@ -157,6 +169,8 @@ test("every writing engram invocation is gated on the Bash and exec tool paths",
     "engram resume 'my slug'",
     "engram stash --yes body",
     "engram stash prune",
+    "dashboard resume my-slug",
+    "dashboard stash --yes body",
   ], "ask");
 });
 
@@ -168,6 +182,9 @@ test("a read-only engram invocation gets the same verdict on the Bash and exec t
     "engram resume",
     "engram fit body",
     "engram chain status",
+    "dashboard stash ls",
+    "dashboard resume",
+    "dashboard state --json",
   ], null);
 });
 
@@ -408,7 +425,12 @@ test("a torch library that will not load asks for engram/torch commands it canno
   assert.equal(decide(bash("engram stash --yes x"), broken), "ask");
   assert.match(reasonOf(bash("engram stash --yes x"), broken), /failed to load/);
   assert.equal(decide(bash("cd /x && torch resume my-slug"), broken), "ask");
-  assert.equal(decide(bash("engram dashboard"), broken), null);
+  assert.equal(decide(bash("dashboard stash --yes x"), broken), "ask");
+  assert.equal(decide(bash("dashboard resume my-slug"), broken), "ask");
+  assert.equal(decide(bash("dashboard dashboard --no-open"), broken), null);
+  assert.equal(decide(bash("dashboard state --json"), broken), null);
+  assert.equal(decide(bash("dashboard chain status"), broken), null);
+  assert.equal(decide(bash("engram dashboard"), broken), "ask");
   assert.equal(decide(bash("ls .engram && node -v"), broken), null);
   assert.equal(decide(bash('echo "engram stash --yes x"'), broken), null);
 });
@@ -572,8 +594,8 @@ function runIsolatedGuard(registrySource) {
     mkdirSync(join(root, "hooks"));
     copyFileSync(GUARD, join(root, "hooks", "guard.mjs"));
     if (registrySource !== undefined) {
-      mkdirSync(join(root, "lib", "commands"), { recursive: true });
-      writeFileSync(join(root, "lib", "commands", "index.mjs"), registrySource);
+      mkdirSync(join(root, "lib"), { recursive: true });
+      writeFileSync(join(root, "lib", "handoff-commands.mjs"), registrySource);
     }
     return spawnSync(process.execPath, [join(root, "hooks", "guard.mjs")], {
       input: JSON.stringify(bash("engram stash --yes x")),

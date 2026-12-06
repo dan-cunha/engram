@@ -13,7 +13,7 @@ import { publicCard, publicBoard, publicPerson } from "../lib/project.mjs";
 import { toolLabel, relPath, runTranscript } from "../lib/transcript.mjs";
 import { fixture, request, writeRun, ADMIN_TOKEN, SECRET, PASSWORD } from "./public-helpers.mjs";
 
-const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "engram");
+const BIN = resolve(dirname(fileURLToPath(import.meta.url)), "..", "bin", "dashboard");
 const LEAKS = ["/Users/", ".jsonl", "#t=", ADMIN_TOKEN, SECRET, PASSWORD, "dev@example.com", "alice@corp.example",
   "RESULT-BODY", "INPUT-DESCRIPTION-LEAK", "ARGS-LEAK", "SUBAGENT-TEXT", "private reasoning", "ACCOUNT-ID-LEAK", "ERROR-LEAK", "EXTRA-LEAK", "DETAIL-LEAK",
   "carol@corp.example", "11111111-2222-3333-4444", "secret-check.sh", "SELECT secret_col", "Rita Reporter"];

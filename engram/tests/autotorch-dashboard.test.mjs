@@ -46,7 +46,7 @@ test("ask finds a thread and counts a live one under the auto-torch root", () =>
   assert.equal(liveCount(), 1);
 }));
 
-const BIN = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "bin", "engram");
+const BIN = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "bin", "dashboard");
 
 const PANE_KEY = "TMUX_PANE=%1";
 
