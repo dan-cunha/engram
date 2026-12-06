@@ -125,6 +125,6 @@ export function claimHandoff({ env, sessionId, cwd, rec, now = Date.now() }) {
 // A newer plain pend replacing the file, or a claim by another session, leaves nothing to arm from.
 export function claimPended({ env, sessionId, cwd, now = Date.now() }) {
   const { armed, pended } = readState(statePath(env, sessionId));
-  if (!armed || !pended || !(now - pended.ts < PENDING_MAX_AGE_MS) || !holdsWaitingTorch(pended.ts, { env })) return null;
+  if (!armed || !pended || !(now - pended.ts < PENDING_MAX_AGE_MS) || !holdsWaitingTorch(pended.ts, { env, cwd })) return null;
   return claimHandoff({ env, sessionId, cwd, rec: pended, now });
 }

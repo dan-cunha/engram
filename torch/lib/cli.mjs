@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { deriveTitle, slugify } from "./text.mjs";
 import { listStashes, writeStash, popStash, pruneChainDoneStashes, pruneBlockedStashes, retiredStashDir, listAllStashes, renameStash, importLegacyStashes } from "./stash.mjs";
-import { renderDraft, torchFit, prepareConfig, PREPARE_DEFAULTS } from "./torch.mjs";
+import { renderDraft, resolveSession, torchFit, prepareConfig, PREPARE_DEFAULTS } from "./torch.mjs";
 import { writePending, paneKey } from "./pending.mjs";
 import { trackerCommand, retiredBlockedKeyRefusal } from "./tracker.mjs";
 import { handoffCommands, draftPendCommands, configPrepareCommand } from "./commands.mjs";
@@ -141,11 +141,27 @@ function cmdFit(flags, pos) {
   console.log(`fit: ${f.n}/${f.cap} chars — ok`);
 }
 
+function firstTranscriptCwd(file) {
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n", 200)) {
+      try { const cwd = JSON.parse(line).cwd; if (cwd) return cwd; } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+// The Bash call that runs `torch --pend` may sit in another repo (`cd x && torch ...`); the session's own transcript records where the session lives.
+function sessionProjectDir() {
+  const id = process.env.CLAUDE_CODE_SESSION_ID;
+  const transcript = id && resolveSession(CWD, id);
+  return (transcript && firstTranscriptCwd(transcript.main)) || CWD;
+}
+
 function cmdPend(flags) {
   if (!paneKey()) { console.log(`${PROG} pend: no terminal pane id, so nothing was pended; paste the torch after /clear.`); return; }
   const body = readStdin().trim();
   if (!body) { console.error(`${PROG} pend: no torch body on stdin`); process.exit(1); }
-  console.log(`pended torch → ${writePending(body, { auto: flags.auto === true, recap: typeof flags.recap === "string" ? flags.recap : "" })} (claimed once by the next /clear in this pane)`);
+  console.log(`pended torch → ${writePending(body, { cwd: sessionProjectDir(), auto: flags.auto === true, recap: typeof flags.recap === "string" ? flags.recap : "" })} (claimed once by the next /clear in this pane, from this project)`);
 }
 
 // Deterministic Where/Plan, already fit-checked; a pipe carries only the torch, notes go to stderr.
@@ -168,7 +184,7 @@ function cmdTorch(flags) {
     if (!paneKey()) { console.log(`${PROG} torch --pend: no terminal pane id, so nothing was pended; paste the torch after /clear.`); return; }
     const body = readStdin().trim();
     if (!body) { console.error(`${PROG} torch --pend: no torch body on stdin`); process.exit(1); }
-    console.log(`pended torch → ${writePending(body, { auto: flags.auto === true, recap: typeof flags.recap === "string" ? flags.recap : "" })} (claimed once by the next /clear in this pane)`);
+    console.log(`pended torch → ${writePending(body, { cwd: sessionProjectDir(), auto: flags.auto === true, recap: typeof flags.recap === "string" ? flags.recap : "" })} (claimed once by the next /clear in this pane, from this project)`);
     return;
   }
   if (flags.draft !== true) { console.log(USAGE.torch); return; }

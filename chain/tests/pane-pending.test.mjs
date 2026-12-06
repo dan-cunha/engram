@@ -1,7 +1,7 @@
 // Chain reads the waiting torch by torch/SPEC.md: pane-key order, file naming, one-hour expiry. Run: node --test tests/pane-pending.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,24 @@ test("peekPending finds the record under sha256(key)[0..16] and reads it without
   assert.equal(peekPending({ env: { TMUX_PANE: "%4" }, now }), null);
   assert.equal(holdsWaitingTorch(now - 1000, { env: { TMUX_PANE: "%3" } }), true);
   assert.equal(holdsWaitingTorch(now, { env: { TMUX_PANE: "%3" } }), false);
+});
+
+test("a waiting torch is seen only by a session in its project: the same folder, a folder inside it, or one that holds it; a record with no cwd is seen by all", (t) => {
+  const now = Date.now();
+  const env = { TMUX_PANE: "%3" };
+  const dir = mkdtempSync(join(tmpdir(), "chain-pane-project-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const proj = realpathSync(dir);
+  parked(t, "TMUX_PANE=%3", { key: "TMUX_PANE=%3", cwd: join(proj, "a"), ts: now - 1000, body: "x" });
+  for (const cwd of [join(proj, "a"), join(proj, "a", "src"), proj]) {
+    assert.ok(peekPending({ env, now, cwd }), cwd);
+    assert.equal(holdsWaitingTorch(now - 1000, { env, cwd }), true, cwd);
+  }
+  const other = join(proj, "b");
+  assert.equal(peekPending({ env, now, cwd: other }), null);
+  assert.equal(holdsWaitingTorch(now - 1000, { env, cwd: other }), false);
+  parked(t, "TMUX_PANE=%3", { key: "TMUX_PANE=%3", ts: now - 1000, body: "x" });
+  assert.ok(peekPending({ env, now, cwd: other }));
 });
 
 test("a waiting torch older than one hour is not read", (t) => {
