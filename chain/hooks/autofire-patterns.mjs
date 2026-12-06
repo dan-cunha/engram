@@ -67,32 +67,16 @@ export function outwardActPattern(policy) {
   );
 }
 
-const CLAUSE = /[^\n.,;:!?—–]*[.,;:!?—–]?/g;
-const QUESTION_OPENING = /^\s*(?:(?:and|but|so|please)\s+)*(?:what(?:['’]s)?|why|how|does|did|is|are|was|can|could|should|would|when|where|which|who|do\s+(?:you|i|we|they|it))\b/i;
-const NEGATION = /(?<![\w'’])(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not|didn['’]?t|isn['’]?t|not|no|never|without|stop|cancel|skip|avoid|ignore)(?!\w)/i;
-
-const CLAUSE_PUNCTUATION = /[.,;:!?—–]/g;
-
-function clausesOf(text, phrase) {
-  const phraseKeptWhole = text.replace(phrase, (found) => found.replace(CLAUSE_PUNCTUATION, "\u0001"));
-  return [...phraseKeptWhole.matchAll(CLAUSE)].map((clause) => text.slice(clause.index, clause.index + clause[0].length));
-}
-
-function armsInClause(clause, phrase) {
-  if (clause.trimEnd().endsWith("?")) return false;
-  if (QUESTION_OPENING.test(clause)) return false;
-  for (const found of clause.matchAll(phrase)) {
-    if (!NEGATION.test(clause.slice(0, found.index))) return true;
-  }
-  return false;
-}
-
 export function armPatterns(policy) {
   const alternatives = policy.arm_phrases.map((word) => AUTOFIRE_DEFAULTS.arm_phrases.includes(word) ? escapeRegExp(word) : literalWithFlexibleSpaces(word));
   const phrase = alternatives.length ? `(?:${alternatives.join("|")})` : "(?!)";
-  const phraseInClause = new RegExp(`(?<!\\w)${phrase}(?!\\w)`, "gi");
+  const lead = "(?:(?:turn\\s+on|enable)\\s+)?";
+  const trailing = "[\\s.!,;:]*";
+  const ownLine = `^[ \\t]*${lead}${phrase}[ \\t.!,;:]*$`;
+  const opening = `(?<![\\s\\S])\\s*${lead}${phrase}(?:\\s*[,:;.]|\\s+-|\\s*\\n|\\s+(?:and|then)\\s+\\S)`;
+  const closing = `(?:[,;:.!]\\s*|\\n\\s*|\\s-\\s+|\\b(?:and|then)\\s+)${lead}${phrase}${trailing}(?![\\s\\S])`;
   return {
-    arm: { test: (text) => clausesOf(text, phraseInClause).some((clause) => armsInClause(clause, phraseInClause)) },
+    arm: new RegExp(`${ownLine}|${opening}|${closing}`, "im"),
     off: new RegExp(
       `(?<!\\w)(?:(?:turn\\s+)?(?:off|disable|stop)\\s+${phrase}(?!\\w)|turn\\s+${phrase}\\s+off\\b|${phrase}[\\s:-]*(?:off|disable[ds]?)\\b|${phrase}[\\s:-]*stop\\s*[.!]*\\s*$)`,
       "i",
