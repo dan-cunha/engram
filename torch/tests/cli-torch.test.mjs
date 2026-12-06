@@ -83,6 +83,23 @@ test("torch --draft carries prior traps forward incremented, immune to skill bod
   rmSync(e.base, { recursive: true, force: true });
 });
 
+test("torch --draft recovers counts from a torch delivered by the SessionStart hook after /clear", () => {
+  const e = env();
+  const ts = new Date().toISOString();
+  const delivered = "# engram\n- [some-memory] a memory line\nTorch carried from the previous session (via /torch then /clear). Its `## Next` runs on the first turn:\n# ship\n\n## Next\ngo\n## Beliefs\n- [arena·1] the arena is unbound\n## Traps\n- [glob·2] a bare dir arg mis-parses\n";
+  seedTranscript(e, "99999999-1111-2222-3333-444444444444", [
+    { type: "attachment", cwd: e.proj, timestamp: ts, attachment: { type: "hook_additional_context", content: [delivered] } },
+    { type: "attachment", cwd: e.proj, timestamp: ts, attachment: { type: "hook_success", hookEvent: "SessionStart", stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: "## Traps\n- [echo·8] the same torch as raw hook stdout" } }) } },
+    { type: "user", cwd: e.proj, timestamp: ts, message: { role: "user", content: "go" } },
+  ]);
+  const r = draft(e, []);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^- \[glob·3\] a bare dir arg mis-parses$/m, r.out);
+  assert.match(r.out, /^- \[arena·2\] the arena is unbound$/m);
+  assert.doesNotMatch(r.out, /echo/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
 test("torch --draft carries ## Beliefs at N+1 and keeps them out of the traps", () => {
   const e = env();
   const ts = new Date().toISOString();

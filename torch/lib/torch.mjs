@@ -158,7 +158,8 @@ function textBlobs(content, tools) {
   if (!Array.isArray(content)) return [];
   const out = [];
   for (const b of content) {
-    if (b?.type === "text" && typeof b.text === "string") out.push(b.text);
+    if (typeof b === "string") out.push(b);
+    else if (b?.type === "text" && typeof b.text === "string") out.push(b.text);
     else if (tools && b?.type === "tool_result") out.push(...textBlobs(b.content, tools));
   }
   return out;
@@ -186,6 +187,8 @@ export function inheritedCounted(session, kind, cap = 3500) {
     let d; try { d = JSON.parse(line); } catch { continue; }
     // User records only: the assistant's own emitted torch would double-increment every count.
     if (d.type === "user") records.push(d.message?.content);
+    // After pend → /clear the torch arrives as SessionStart additionalContext, never as a user record.
+    else if (d.type === "attachment" && d.attachment?.type === "hook_additional_context") records.push(d.attachment.content);
   }
   // A pasted torch beats any tool output, so a doc that merely quotes trap lines can never outrank one.
   for (const tools of [false, true]) {
