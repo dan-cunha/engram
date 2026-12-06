@@ -265,3 +265,13 @@ test("TORCH_PROG names the program in output and TORCH_CWD is the directory torc
   assert.match(tc(e, ["stash", "--help"], "", { TORCH_PROG: "engram" }), /^ {2}engram stash --yes/);
   rmSync(e.base, { recursive: true, force: true });
 });
+
+test("a torch titled like a literal (True, false, null, 123) stashes and resumes as text", () => {
+  const e = env();
+  for (const title of ["True", "false", "null", "123"]) {
+    tc(e, ["stash", "--yes"], `# ${title}\n\n## Next do it`);
+    const out = tc(e, ["resume", title.toLowerCase().slice(0, 2)]);
+    assert.match(out, new RegExp(`# ${title}`));
+  }
+  assert.match(tc(e, ["resume"]), /no stashed torches/);
+});
