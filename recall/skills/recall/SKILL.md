@@ -23,8 +23,9 @@ Extract search parameters from the user's natural language:
 
 | Signal | Flag |
 |--------|------|
-| Time ("yesterday", "last week", "2 days ago") | `--since 1d`, `--since 1w`, `--since 2d` |
-| Topic keywords in user's prompts | positional args |
+| Time ("yesterday", "last week", "2 days ago") | `--since 1d`, `--since 1w`, `--since 2d` (sessions active in that window, not only started in it) |
+| Upper bound ("before Tuesday", "earlier than 3pm") | `--before 2d`, `--before 2026-03-10`, `--before 2026-03-10T15:00` (started before; a time with no offset is UTC) |
+| Topic keywords in user's prompts or in tool-call inputs (commands, paths, queries), the session's subagents included | positional args |
 | Topic keywords likely in *Claude's* responses | `--deep` (broadens search to assistant text) |
 | File references ("SKILL.md", "orders-api") | `--file <pattern>` |
 | Tool references ("when I was editing", "bash session") | `--tool <name>` |
@@ -106,7 +107,7 @@ When you do read raw, use `grep -n` first to locate (an error string, command, o
 ## Key Details
 
 - Flags, defaults, and projects-dir precedence: `${CLAUDE_PLUGIN_ROOT}/bin/recall-search --help`.
-- Skips files under any `subagents/` directory (those are spawned-agent transcripts).
+- A spawned-agent transcript (under `subagents/`) is never a result of its own; keywords found in one match its parent session.
 - Emits a session only when it has ≥1 real human turn and ≥1 assistant reply.
-- Results sorted by `started` desc.
+- Results sorted by last activity (`ended`), newest first.
 - The `session_id` in results is the UUID used by `claude --resume`.
