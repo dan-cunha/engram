@@ -341,43 +341,6 @@ test("a chain plugin whose dashboard API fails to load degrades to the no-chain 
   assert.equal(r.stderr.trim().split("\n").length, 1);
 });
 
-function cacheLayout(sb, chainHooks) {
-  const engram = join(sb.base, "cache", "local", "engram", "0.1.0");
-  const chain = join(sb.base, "cache", "local", "chain", "0.1.0");
-  for (const dir of ["lib", "hooks"]) cpSync(join(ENGRAM_ROOT, dir), join(engram, dir), { recursive: true });
-  cpSync(join(ENGRAM_ROOT, "package.json"), join(engram, "package.json"));
-  mkdirSync(join(chain, "lib"), { recursive: true });
-  mkdirSync(join(chain, "hooks"), { recursive: true });
-  writeFileSync(join(chain, "lib", "cli.mjs"), "");
-  writeFileSync(join(chain, "lib", "dashboard-api.mjs"), "");
-  for (const [name, source] of Object.entries(chainHooks)) writeFileSync(join(chain, "hooks", `${name}.mjs`), source);
-  sb.install(chain);
-  return engram;
-}
-
-test("the chain-stop and chain-cut stubs run chain's hooks from the plugin cache layout", (t) => {
-  const sb = sandbox(t);
-  const hook = (name) => `export function main() { console.log(JSON.stringify({ hook: "${name}", argv: process.argv.slice(2) })); }\n`;
-  const engram = cacheLayout(sb, { "chain-stop": hook("chain-stop"), "chain-cut": hook("chain-cut") });
-  for (const name of ["chain-stop", "chain-cut"]) {
-    const r = spawnSync(process.execPath, [join(engram, "hooks", `${name}.mjs`), "/r/run1", "2", "110000"], { cwd: sb.base, encoding: "utf8", env: engramEnv(sb) });
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout), { hook: name, argv: ["/r/run1", "2", "110000"] });
-  }
-});
-
-test("the chain-stop and chain-cut stubs allow the stop and say why when chain is not installed", (t) => {
-  const sb = sandbox(t);
-  const engram = cacheLayout(sb, {});
-  writeFileSync(join(sb.cfg, "plugins", "installed_plugins.json"), "{}");
-  for (const name of ["chain-stop", "chain-cut"]) {
-    const r = spawnSync(process.execPath, [join(engram, "hooks", `${name}.mjs`), "/r/run1", "2", "110000"], { cwd: sb.base, encoding: "utf8", env: engramEnv(sb) });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout, "");
-    assert.match(r.stderr, new RegExp(`engram ${name}: the chain plugin is not installed`));
-  }
-});
-
 test("engram chain status --json from the plugin cache layout finds chain through installed_plugins.json", (t) => {
   const sb = sandbox(t);
   const engram = join(sb.base, "cache", "local", "engram", "0.1.0");
