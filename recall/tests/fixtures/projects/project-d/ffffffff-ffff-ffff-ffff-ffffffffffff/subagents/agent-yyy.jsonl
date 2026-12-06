@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-03-01T09:01:00Z", "message": {"role": "user", "content": "investigate the quokkaregression"}}
+{"type": "assistant", "timestamp": "2026-03-01T09:01:05Z", "message": {"role": "assistant", "model": "claude-opus-4-7", "content": [{"type": "text", "text": "Searching."}, {"type": "tool_use", "id": "ds1", "name": "Grep", "input": {"pattern": "wombatpattern"}}], "usage": {"input_tokens": 10, "output_tokens": 20, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}
