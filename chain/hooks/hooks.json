@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/autotorch-session.mjs\"",
+            "command": "PATH=\"$PATH:$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/autotorch-session.mjs\"",
             "async": false
           }
         ]
