@@ -80,9 +80,9 @@ test("claude is launched with the exact flags, one deny-list entry per arg, and 
   assert.equal(flag("--output-format"), "stream-json");
   assert.ok(args.includes("--verbose"));
   const deny = args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--settings"));
-  assert.ok(deny.includes("Bash(git push --force*)") && deny.includes("Bash(engram stash*)") && deny.includes("Bash(torch stash*)") && deny.includes("Bash(torch resume*)") && deny.includes("Bash(engram torch stash*)") && deny.includes("Bash(engram torch resume*)") && deny.includes("Bash(engram resume*)") && deny.includes("Bash(*skills/capture/save.mjs*)") && deny.includes("AskUserQuestion"));
+  assert.ok(deny.includes("Bash(git push --force*)") && deny.includes("Bash(engram stash*)") && deny.includes("Bash(torch stash*)") && deny.includes("Bash(torch resume*)") && deny.includes("Bash(engram torch stash*)") && deny.includes("Bash(engram torch resume*)") && deny.includes("Bash(engram resume*)") && deny.includes("Bash(dashboard stash*)") && deny.includes("Bash(dashboard torch stash*)") && deny.includes("Bash(dashboard torch resume*)") && deny.includes("Bash(dashboard resume*)") && deny.includes("Bash(*skills/capture/save.mjs*)") && deny.includes("AskUserQuestion"));
   assert.ok(!deny.includes("Bash(git push*)"));
-  assert.equal(deny.length, 25);
+  assert.equal(deny.length, 29);
   const settings = JSON.parse(flag("--settings"));
   assert.equal(settings.worktree.bgIsolation, "none");
   assert.equal(settings.crossSessionInbound, "accept");

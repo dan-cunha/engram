@@ -17,7 +17,8 @@ const filesUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e
 
 const RUNTIME_DIRS = ["loader", "adapters", "tools", "install", "lib", "bin", "hooks", "skills"];
 
-const SIBLING_PLUGINS = ["torch", "chain"];
+const SIBLING_PLUGINS = ["torch", "chain", "engram"];
+const FORWARDED_PLUGINS = ["torch", "chain"];
 
 for (const plugin of SIBLING_PLUGINS) {
   const pluginRoot = resolve(ROOT, "..", plugin);
@@ -39,7 +40,7 @@ for (const plugin of SIBLING_PLUGINS) {
     assert.deepEqual(offenders, []);
   });
 
-  test(`${plugin}-forward.mjs is where engram reaches the ${plugin} plugin`, () => {
+  if (FORWARDED_PLUGINS.includes(plugin)) test(`${plugin}-forward.mjs is where engram reaches the ${plugin} plugin`, () => {
     assert.match(readFileSync(forwardFile, "utf8"), new RegExp(`"\\.\\.", "${plugin}"`));
   });
 

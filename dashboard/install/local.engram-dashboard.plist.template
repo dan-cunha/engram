@@ -6,7 +6,7 @@
   <string>local.engram-dashboard</string>
   <key>ProgramArguments</key>
   <array>
-    <string>@HOME@/.local/bin/engram</string>
+    <string>@HOME@/.local/bin/dashboard</string>
     <string>dashboard</string>
     <string>--always-on</string>
     <string>--no-open</string>

@@ -1,0 +1,12 @@
+{
+  "name": "dashboard",
+  "description": "A local web dashboard for engram, torch and chain: watch chain runs, the Work board, sessions and findings, and read the same data from the shell.",
+  "author": {
+    "name": "Dan da Cunha"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/dan-cunha/engram",
+  "homepage": "https://github.com/dan-cunha/engram",
+  "keywords": ["dashboard", "chain", "handoff", "context-management"],
+  "dependencies": ["torch", "chain"]
+}
