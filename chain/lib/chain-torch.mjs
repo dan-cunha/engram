@@ -31,20 +31,40 @@ export function isStalledTorch(body) {
   return moved !== null && moved.text.toLowerCase().replace(/[^a-z0-9]/g, "") === "none";
 }
 
-const BLOCKED_MARK = /^(?:[-*]\s+)?(?:\*\*BLOCKED(?::\*\*|\*\*:)|BLOCKED:)\s*/;
+const NEXT_MARKER = /^(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?(\*\*|__|\*|_)?(BLOCKED|CLOSED)(\1)?:(\1)?\s*/;
+
+export function nextMarker(text) {
+  const match = NEXT_MARKER.exec(text ?? "");
+  if (!match) return null;
+  const [lead, emphasis, kind, closedBefore, closedAfter] = match;
+  let rest = text.slice(lead.length);
+  if (emphasis && !closedBefore && !closedAfter) {
+    const wrapped = rest.trimEnd();
+    if (wrapped.endsWith(emphasis)) rest = wrapped.slice(0, -emphasis.length).trimEnd();
+  }
+  return { kind, rest };
+}
+
+const markerOfKind = (text, kind) => {
+  const marker = nextMarker(text);
+  return marker?.kind === kind ? marker : null;
+};
+
+export const isBlockedNext = (text) => markerOfKind(text, "BLOCKED") !== null;
+export const isClosedNext = (text) => markerOfKind(text, "CLOSED") !== null;
 
 export function blockedState(body) {
   const next = nextAction(body);
-  if (!next || !BLOCKED_MARK.test(next.text)) return null;
+  if (!next || !isBlockedNext(next.text)) return null;
   const under = body.split("\n")[next.line + 1];
-  return { line: next.line, answered: /^Answer:/.test(under || "") };
+  return { line: next.line, answered: /^\s*Answer:/.test(under || "") };
 }
 
 export function closedReason(body) {
   const next = body && nextAction(body);
-  if (!next || !next.text.startsWith("CLOSED:")) return null;
-  const inline = next.text.replace(/^CLOSED:\s*/, "");
-  return inline || (normalizedNext(body) ?? "").replace(/^CLOSED:\s*/, "");
+  const marker = next && markerOfKind(next.text, "CLOSED");
+  if (!marker) return null;
+  return marker.rest || markerOfKind(normalizedNext(body) ?? "", "CLOSED")?.rest || "";
 }
 
 export const isOpenBlock = (body) => {
@@ -63,7 +83,7 @@ export function blockTriage(runDir, below = Infinity) {
 }
 
 export function blockedQuestion(body) {
-  return blockedState(body) ? nextAction(body).text.replace(BLOCKED_MARK, "") : null;
+  return blockedState(body) ? markerOfKind(nextAction(body).text, "BLOCKED").rest : null;
 }
 
 export const questionHash = (text) => createHash("sha256").update(String(text ?? "")).digest("hex").slice(0, 12);

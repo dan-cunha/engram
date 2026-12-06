@@ -45,6 +45,9 @@ test("below the warning line a torch with Moved none is refused unless Next is B
   assert.equal(f.call("Write", { file_path: f.torch, content: "## Next   x\n## Moved\n\nnone\n" }).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(torch("none", "BLOCKED: which env?"), null);
   assert.equal(torch("none", "CLOSED: false match, goal void"), null);
+  assert.equal(torch("none", "- **BLOCKED:** which env?"), null);
+  assert.equal(torch("none", "**CLOSED: goal void**"), null);
+  assert.equal(torch("none", "we are BLOCKED: on CI").hookSpecificOutput.permissionDecision, "deny");
   assert.equal(torch("Done-when tasks 1-3 committed (abc123)"), null);
   assert.equal(torch("nonetheless task 2 landed"), null);
   assert.equal(f.call("Write", { file_path: join(f.dir, "notes", "a.md"), content: "## Moved  none\n" }), null);
