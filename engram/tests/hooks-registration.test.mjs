@@ -37,3 +37,9 @@ test("hooks.json does not register chain-stop or chain-cut", () => {
   assert.ok(commands.length > 0);
   assert.ok(commands.every((c) => !/chain-(stop|cut)\.mjs/.test(c)));
 });
+
+test("every hook command appends the node fallback folders after the user's PATH", () => {
+  const commands = Object.values(hooksJson.hooks).flatMap((entries) => entries.flatMap((entry) => entry.hooks ?? [])).map((h) => h.command);
+  assert.ok(commands.length > 0);
+  assert.ok(commands.every((c) => c.startsWith('PATH="${PATH:+$PATH:}')));
+});

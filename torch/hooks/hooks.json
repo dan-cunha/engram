@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$PATH:$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-handoff.mjs\"",
+            "command": "PATH=\"${PATH:+$PATH:}$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-handoff.mjs\"",
             "async": false
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$PATH:$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/torch-autoclear.mjs\"",
+            "command": "PATH=\"${PATH:+$PATH:}$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/torch-autoclear.mjs\"",
             "timeout": 15,
             "async": false
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$PATH:$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/context-size.mjs\"",
+            "command": "PATH=\"${PATH:+$PATH:}$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/context-size.mjs\"",
             "timeout": 5
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$PATH:$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/context-size.mjs\"",
+            "command": "PATH=\"${PATH:+$PATH:}$HOME/.local/share/fnm/aliases/default/bin:/opt/homebrew/bin:/usr/local/bin\" node \"${CLAUDE_PLUGIN_ROOT}/hooks/context-size.mjs\"",
             "timeout": 5
           }
         ]

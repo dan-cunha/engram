@@ -31,3 +31,9 @@ test("UserPromptSubmit and PostToolUse register the context-size hook", () => {
     assert.ok(commandsFor(event).some((c) => c.includes("${CLAUDE_PLUGIN_ROOT}/hooks/context-size.mjs")), event);
   }
 });
+
+test("every hook command appends the node fallback folders after the user's PATH", () => {
+  const commands = Object.keys(hooksJson.hooks).flatMap(commandsFor);
+  assert.ok(commands.length > 0);
+  assert.ok(commands.every((c) => c.startsWith('PATH="${PATH:+$PATH:}')));
+});
