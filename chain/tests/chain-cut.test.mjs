@@ -235,6 +235,15 @@ test("the tail read finds the last usage in a transcript over 1 MiB and drops th
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("a usage record farther back than the tail window is found by widening", () => {
+  const dir = mkdtempSync(join(tmpdir(), "engram-chain-cut-widen-"));
+  const transcript = join(dir, "t.jsonl");
+  const screenshot = JSON.stringify({ type: "user", text: "x".repeat((1 << 20) + (1 << 18)) });
+  writeFileSync(transcript, assistant(66_000) + "\n" + screenshot + "\n");
+  assert.equal(lastContextTokensOfFile(transcript), 66_000);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("a small transcript is read whole", () => {
   const dir = mkdtempSync(join(tmpdir(), "engram-chain-cut-small-"));
   const transcript = join(dir, "t.jsonl");
