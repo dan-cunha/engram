@@ -1,8 +1,10 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { driverLogPath } from "./run-layout.mjs";
 import { ChainError, resolveRun, readRun, chainConfig } from "./chain-core.mjs";
 import { assertNoLiveDriver, preflight, createWorktree, launchDriver, forwardSignalsToChild, runChain, stopRun, closeRun, answerBlocked, newRun, setRunLimits } from "./chain-supervisor.mjs";
 import { CHAIN_FLAGS } from "./chain-flags.mjs";
+import { migrateProjectKeys, adoptMovedProject } from "./migrate-keys.mjs";
+import { noticeMovedProject } from "./moved-notice.mjs";
 import { runSettings, runLimits, runSummary, liveSnapshot, generationSummaries, listRuns, withRunScope } from "./chain-runs.mjs";
 
 const KNOWN_COMMAND_REFERENCE = new RegExp(`engram chain (?=(?:${Object.keys(CHAIN_FLAGS).join("|")})\\b)`, "g");
@@ -62,6 +64,7 @@ async function cmdStart(flags, pos, cwd, prog) {
 
 function cmdStatusJson(pos, cwd) {
   if (!pos[0]) {
+    noticeMovedProject(cwd);
     console.log(JSON.stringify({ runs: listRuns({ cwd, skipUnreadable: true }) }));
     return 0;
   }
@@ -126,9 +129,16 @@ async function cmdAnswer(pos, cwd, prog) {
   return cmdStart({}, [runDir], cwd, prog);
 }
 
+function cmdMigrate(flags, pos, cwd) {
+  if (pos.length) throw new ChainError(`migrate takes no path argument (got "${pos[0]}"); to adopt a moved project's items run: engram chain migrate --from <old path>`);
+  if (flags.from === true || flags.from === "") throw new ChainError("--from takes the old project path");
+  for (const line of flags.from === undefined ? migrateProjectKeys() : adoptMovedProject(resolve(cwd, flags.from), cwd)) console.log(line);
+  return 0;
+}
+
 export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = "engram chain") {
   try {
-    if (!Object.hasOwn(CHAIN_FLAGS, sub)) throw new ChainError(`${prog} new|start|status|stop|answer|close — see ${prog} --help`);
+    if (!Object.hasOwn(CHAIN_FLAGS, sub)) throw new ChainError(`${prog} new|start|status|stop|answer|close|migrate — see ${prog} --help`);
     const bad = Object.keys(flags).filter((k) => k !== "help" && !CHAIN_FLAGS[sub].includes(k));
     if (bad.length) throw new ChainError(`${prog} ${sub}: unknown flag${bad.length > 1 ? "s" : ""} ${bad.map((b) => `--${b}`).join(", ")}`);
     if (sub === "new") {
@@ -140,6 +150,7 @@ export async function chainCommand(sub, flags, pos, cwd = process.cwd(), prog = 
     if (sub === "status") return cmdStatus(flags, pos, cwd);
     if (sub === "stop") return cmdStop(pos, cwd);
     if (sub === "close") return cmdClose(flags, pos, cwd);
+    if (sub === "migrate") return cmdMigrate(flags, pos, cwd);
     return await cmdAnswer(pos, cwd, prog);
   } catch (e) {
     if (!(e instanceof ChainError)) throw e;

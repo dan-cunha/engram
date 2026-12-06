@@ -4,6 +4,7 @@ import { configSection, deepFreeze } from "./paths.mjs";
 import { deriveTitle } from "./text.mjs";
 import { preparedCut } from "./torch-files.mjs";
 import { findRunDir, allRepoRunsDirs } from "./app-run-roots.mjs";
+import { noticeMovedProject } from "./moved-notice.mjs";
 import { repoSlug, repoRunsDir, isRunDir, readRunJson, isAutotorch, pidPath, driverPidPath } from "./run-layout.mjs";
 
 export class ChainError extends Error {}
@@ -35,13 +36,17 @@ export function resolveRun(arg, cwd = process.cwd()) {
     const named = !isAbsolute(arg) && !arg.includes("/");
     const dir = named ? findRunDir(repoSlug(cwd), arg) : resolve(cwd, arg);
     if (!isRunDir(dir)) {
+      noticeMovedProject(cwd);
       const looked = named ? allRepoRunsDirs(repoSlug(cwd)).map((d) => join(d, arg)) : [dir];
       throw new ChainError(`no chain run "${arg}" (looked in ${looked.join(" and ")})`);
     }
     return dir;
   }
   const runs = existsSync(repoDir) ? readdirSync(repoDir).filter((d) => isRunDir(join(repoDir, d)) && !isAutotorch(join(repoDir, d))).sort() : [];
-  if (!runs.length) throw new ChainError(`no chain runs for ${repoSlug(cwd)} under ${repoDir}`);
+  if (!runs.length) {
+    noticeMovedProject(cwd);
+    throw new ChainError(`no chain runs for ${repoSlug(cwd)} under ${repoDir}`);
+  }
   return join(repoDir, runs.at(-1));
 }
 

@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { runChain, clearRun, inspectGeneration } from "../lib/chain-supervisor.mjs";
 import { cutThreshold } from "../lib/chain-core.mjs";
 import { listSavedTorches, saveTorch, preparedCut, torchFit } from "../lib/torch-files.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { world, done, startRun, result, heredoc, call, harness } from "./chain-helpers.mjs";
 
 const CHAIN_LIB = resolve(dirname(fileURLToPath(import.meta.url)), "..", "lib");
@@ -60,15 +61,57 @@ test("chain lists, and clearing a run drops, torches the torch CLI saved", { ski
   done(w);
 });
 
-test("a saved torch whose name belongs to another project gets the sha1 suffix the torch CLI would add", { skip }, () => {
+test("clearing a run keyed by its project folder drops a torch saved under the bare folder name", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  assert.notEqual(basename(dirname(dir)), basename(w.proj));
+  const legacy = saveTorch(w.proj, { name: "legacy", title: "legacy", body: "# l\n", run: `${basename(w.proj)}/${stamp}` });
+  const otherRun = saveTorch(w.proj, { name: "other-run", title: "other run", body: "# o\n", run: `${basename(w.proj)}/19990101-000000` });
+  clearRun(dir);
+  assert.equal(existsSync(legacy), false);
+  assert.equal(existsSync(otherRun), true);
+  done(w);
+});
+
+test("clearing a run drops a torch saved under an earlier project key of the same folder name, in the run's own saved folder", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  const earlier = saveTorch(w.proj, { name: "earlier", title: "earlier", body: "# e\n", run: `${basename(w.proj)}-aaaa1111/${stamp}` });
+  clearRun(dir);
+  assert.equal(existsSync(earlier), false);
+  done(w);
+});
+
+test("clearing a run never drops another project's torch that only matches by project folder name", { skip }, () => {
+  const w = world();
+  const dir = startRun(w);
+  writeFileSync(join(dir, "STOP"), "");
+  const stamp = basename(dir);
+  const other = join(w.base, "other", basename(w.proj));
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const bare = saveTorch(other, { name: "bare", title: "bare", body: "# b\n", run: `${basename(w.proj)}/${stamp}` });
+  const keyedElsewhere = saveTorch(other, { name: "keyed", title: "keyed", body: "# k\n", run: `${basename(w.proj)}-aaaa1111/${stamp}` });
+  const exact = saveTorch(other, { name: "exact", title: "exact", body: "# x\n", run: runKey(dir) });
+  clearRun(dir);
+  assert.equal(existsSync(bare), true);
+  assert.equal(existsSync(keyedElsewhere), true);
+  assert.equal(existsSync(exact), false, "an exact key match is dropped wherever it is");
+  done(w);
+});
+
+test("same-named projects save to separate folders, and chain writes where the torch CLI writes", { skip }, () => {
   const w = world();
   const other = join(w.base, "other", basename(w.proj));
   mkdirSync(join(other, ".git"), { recursive: true });
   const first = saveTorch(other, { name: "same", title: "same", body: "# other\n" });
   const second = saveTorch(w.proj, { name: "same", title: "same", body: "# mine\n" });
   const viaTorch = torch(w, ["stash", "--yes", "--name=same", "--title=same", "--json"], "# mine\n");
-  assert.equal(dirname(first), dirname(second));
-  assert.notEqual(first, second);
+  assert.notEqual(dirname(first), dirname(second));
+  assert.equal(basename(first), basename(second));
   assert.equal(JSON.parse(viaTorch.stdout).path, second);
   done(w);
 });
@@ -137,7 +180,7 @@ test("a .torch-only project (no git, no .engram) is rooted where the torch CLI r
   const mine = saveTorch(sub, { name: "mine", title: "mine", body: "# mine\n" });
   const theirs = JSON.parse(spawnSync(process.execPath, [TORCH_CLI, "stash", "--yes", "--name=theirs", "--title=theirs", "--json"], { cwd: realpathSync(sub), env: { ...process.env, TORCH_PROG: "torch", TORCH_CWD: sub }, input: "# theirs\n", encoding: "utf8" }).stdout).path;
   assert.equal(dirname(mine), dirname(theirs));
-  assert.equal(basename(dirname(mine)), "torchonly");
+  assert.equal(basename(dirname(mine)), projectKey(root));
   assert.match(readFileSync(mine, "utf8"), new RegExp(`\\nproject: ${root}\\n`));
   assert.deepEqual(listSavedTorches(sub).map((s) => s.name), ["mine", "theirs"]);
   assert.equal(preparedCut(sub), 65000);

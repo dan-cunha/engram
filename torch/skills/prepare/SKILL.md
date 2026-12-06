@@ -102,7 +102,7 @@ Measure too when no draft ran, or when your half visibly overran the headroom th
 
 Run `"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash` in exactly one case: the user's message **this turn contains the word "stash"**. Every other torch reaches disk only through the chain write or `/torch:torch`'s pend.
 
-`"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash --yes "<body>"` — it refuses without `--yes`, and refuses a body over the cap. Title auto-derives from the `# <goal>` line (`--title`/`--name` to override). A stash is a light disk file under `<config>/torch/saved/<project folder>/`, counted (never titled) in the session-start open-threads line; `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume` lists stashes, and `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume <slug>` injects and atomically pops one.
+`"${CLAUDE_PLUGIN_ROOT}/bin/torch" stash --yes "<body>"` — it refuses without `--yes`, and refuses a body over the cap. Title auto-derives from the `# <goal>` line (`--title`/`--name` to override). A stash is a light disk file under `<config>/torch/saved/<project folder>-<path hash>/`, counted (never titled) in the session-start open-threads line; `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume` lists stashes, and `"${CLAUDE_PLUGIN_ROOT}/bin/torch" resume <slug>` injects and atomically pops one.
 
 ## Confirm — one line, before the torch
 

@@ -16,6 +16,7 @@ import { policyOf } from "../hooks/autofire-patterns.mjs";
 import { transcriptPath } from "../lib/chain-log.mjs";
 import { listRuns, runSummary, generationSummaries, generationState, runState } from "../lib/chain-runs.mjs";
 import { stopRun, clearRun } from "../lib/chain-supervisor.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const STOP_HOOK = join(ROOT, "hooks", "next-autofire.mjs");
@@ -101,7 +102,7 @@ function withConfig(s, fn) {
 }
 
 function runDirOf(s) {
-  const repo = join(s.cfg, "autotorch", "proj");
+  const repo = join(s.cfg, "autotorch", projectKey(s.proj));
   return join(repo, readdirSync(repo)[0]);
 }
 
@@ -610,7 +611,7 @@ test("the arm survives two handoffs, each recorded in one run dir; an ordinary h
   assert.equal(paneState(s).count, 2);
 
   pend(s, "s2", "# migrate 2\n\n## Next\nRun the next ones.\n");
-  assert.equal(readdirSync(join(s.cfg, "autotorch", "proj")).length, 1);
+  assert.equal(readdirSync(join(s.cfg, "autotorch", projectKey(s.proj))).length, 1);
   assert.match(load(s, "s3").systemMessage, /auto-torch armed \(gen 3\/10\)/);
   assert.equal(prompt(s, "go", "s3"), null);
   assert.equal(paneState(s).armed, true);
@@ -715,9 +716,9 @@ test("after a park ends the run the pane is disarmed: the user's answer fires no
   assert.equal(paneState(s).armed, true);
 
   pend(s, "s2");
-  const runs = readdirSync(join(s.cfg, "autotorch", "proj"));
+  const runs = readdirSync(join(s.cfg, "autotorch", projectKey(s.proj)));
   assert.equal(runs.length, 2);
-  const secondRun = join(s.cfg, "autotorch", "proj", runs.find((r) => join(s.cfg, "autotorch", "proj", r) !== firstRun));
+  const secondRun = join(s.cfg, "autotorch", projectKey(s.proj), runs.find((r) => join(s.cfg, "autotorch", projectKey(s.proj), r) !== firstRun));
   assert.equal(existsSync(join(secondRun, "ENDED")), false);
   assert.equal(readFileSync(join(secondRun, "gen-1.torch.md"), "utf8"), TORCH_BODY);
   assert.equal(notices(s).length, 1);
@@ -798,7 +799,7 @@ test("dashboard read: runSummary, generationSummaries, listRuns, and state follo
     assert.equal(summary.goal, "Run the migration tests.");
     assert.deepEqual(summary.parked.map((p) => [p.gen, p.text]), [[2, "Next: push main."]]);
     assert.equal(summary.waiting, false);
-    assert.equal(runSummary(join(autotorchRoot(), "proj", summary.run)).slug, "proj");
+    assert.equal(runSummary(join(autotorchRoot(), projectKey(s.proj), summary.run)).slug, projectKey(s.proj));
 
     const gens = generationSummaries(summary.dir);
     assert.deepEqual(gens.map((g) => [g.n, g.state, g.sessionId]), [[1, "handed-off", "s1"], [2, "running", "s2"]]);

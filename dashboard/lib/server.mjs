@@ -18,6 +18,7 @@ import { logTeamAction, readTeamActions } from "./team-actions.mjs";
 import { createBoard, teamRuns, teamRunDetail } from "./project.mjs";
 import { scrubTree } from "./scrub.mjs";
 import "./shared/vocabulary.js";
+import "./shared/runs.js";
 import { QUESTION_MAX, askConfig, ask, currentAsk, threadDir, threadView } from "./ask.mjs";
 import { SECURITY, refuseBind } from "./team-listener.mjs";
 import { cachedHerdReads, readPending, validateAnswer, isRequestId, isPid, isSessionId, answerRequest, sendToPid, jumpToPid, peekSession } from "./herd.mjs";
@@ -79,8 +80,9 @@ function writeEngram(cwd, args, input = "") {
 
 async function dropRunStashes(serverCwd, key) {
   const cwd = existingDir(serverCwd);
+  const { sameRunKey, slugOfKey } = globalThis.EngramRuns;
   for (const s of await runEngram(cwd, ["stash", "ls", "--all", "--json"])) {
-    if (s.run === key) await writeEngram(cwd, ["resume", "--json", `--stash-dir=${s.store}`, s.name]);
+    if (s.run === key || (basename(s.store) === slugOfKey(key) && sameRunKey(s.run, key))) await writeEngram(cwd, ["resume", "--json", `--stash-dir=${s.store}`, s.name]);
   }
 }
 

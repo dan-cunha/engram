@@ -5,6 +5,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import { ADAPTER, MR_URL as MR, TORCH_BIN, TORCH_ABSENT, stubEnv, gitRepo, torchStore as env } from "./gitlab-jira-helpers.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 const BIN = TORCH_BIN;
 const PATH_WITHOUT_TRACKER_TOOLS = `${dirname(process.execPath)}:/usr/bin:/bin`;
@@ -102,7 +103,7 @@ test("torch --draft asks nothing on main or with no remote, and keeps the ticket
 const settledViaAdapter = (text, e, flags = []) => JSON.parse(execFileSync(process.execPath, [ADAPTER, ...flags, "settled"], { input: text, encoding: "utf8", env: e }));
 
 function seed(e) {
-  const dir = join(e.cfg, "torch", "saved", "proj");
+  const dir = join(e.cfg, "torch", "saved", projectKey(e.proj));
   mkdirSync(dir, { recursive: true });
   const put = (name, where) => writeFileSync(join(dir, `${name}.md`), `---\ntitle: ${name}\nname: ${name}\nscope: project\nlast_verified: 2026-11-20\nttl: 30d\n---\n# t\n\n## Next   BLOCKED: q\n## Where  ${where}\n## Moved  none\n`);
   put("chain-blocked-stale", `card PROJ-1 · MRs ${MR}/1`);
@@ -192,7 +193,7 @@ test("prune --blocked is a dry run by default and moves nothing", { skip: TORCH_
   assert.doesNotMatch(out, /not-blocked/);
   assert.match(out, /DRY-RUN: would retire 1 of 3/);
   assert.deepEqual(readdirSync(dir).sort(), ["chain-blocked-bare.md", "chain-blocked-live.md", "chain-blocked-stale.md", "not-blocked.md"]);
-  assert.ok(!existsSync(join(e.cfg, "torch", "retired", "proj")));
+  assert.ok(!existsSync(join(e.cfg, "torch", "retired", projectKey(e.proj))));
   rmSync(e.base, { recursive: true, force: true });
 });
 
@@ -203,7 +204,7 @@ test("prune --blocked --apply moves (never deletes) only the stale stash", { ski
   assert.match(out, /RETIRED  chain-blocked-stale/);
   assert.match(out, /retired 1 of 3/);
   assert.deepEqual(readdirSync(dir).sort(), ["chain-blocked-bare.md", "chain-blocked-live.md", "not-blocked.md"]);
-  assert.deepEqual(readdirSync(join(e.cfg, "torch", "retired", "proj")), ["chain-blocked-stale.md"]);
+  assert.deepEqual(readdirSync(join(e.cfg, "torch", "retired", projectKey(e.proj))), ["chain-blocked-stale.md"]);
   rmSync(e.base, { recursive: true, force: true });
 });
 

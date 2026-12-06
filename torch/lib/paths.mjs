@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve, basename } from "node:path";
 import { homedir } from "node:os";
+import { projectKey } from "./project-key.mjs";
 
 export function configDir() {
   return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -47,15 +48,17 @@ export function projectStoreDir(cwd = process.cwd()) {
   return join(sharedProjectRoot(cwd), ".engram");
 }
 
-const projectFolderName = (cwd) => basename(sharedProjectRoot(cwd));
-
 export const savedRoot = () => join(configDir(), "torch", "saved");
 
-export const savedDir = (cwd) => join(savedRoot(), projectFolderName(cwd));
+export const savedDirOf = (projectDir) => join(savedRoot(), projectKey(projectDir));
+
+export const savedDir = (cwd) => savedDirOf(sharedProjectRoot(cwd));
 
 export const retiredRoot = () => join(configDir(), "torch", "retired");
 
-export const retiredDir = (cwd) => join(retiredRoot(), projectFolderName(cwd));
+export const retiredDirOf = (projectDir) => join(retiredRoot(), projectKey(projectDir));
+
+export const retiredDir = (cwd) => retiredDirOf(sharedProjectRoot(cwd));
 
 export const torchConfigFiles = (cwd) => ({
   global: join(configDir(), "torch", "config.json"),

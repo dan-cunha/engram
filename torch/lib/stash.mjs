@@ -7,7 +7,7 @@ import { trackerSettled } from "./tracker.mjs";
 
 // ---- stash: ephemeral torches parked on disk (NOT records) -----------------
 // A stash is a dormant torch put down for a while. It lives in the saved folder
-// (<config>/torch/saved/<project folder name>/), apart from the memory records,
+// (<config>/torch/saved/<project key>/), apart from the memory records,
 // and its presence on disk means "dormant" (disk-presence ⟺ dormant). There is
 // no index: listing scans the folder, and each file names its project.
 export function stashDir(cwd = process.cwd()) {
@@ -40,8 +40,8 @@ function sameProject(recorded, root) {
   return a !== null && b !== null ? a === b : recorded === root;
 }
 
-// Two projects can share a folder name, so the default folder keeps only files that name this
-// project, name no project, or name a path that is gone (a moved repo keeps its torches).
+// The default folder keeps only files that name this project, name no project, or name a path
+// that is gone (a moved repo keeps its torches).
 export function listStashes(cwd = process.cwd(), dir = stashDir(cwd)) {
   if (!existsSync(dir)) return [];
   const stashes = readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => parseStash(join(dir, f)));

@@ -125,3 +125,9 @@ test("needs cards stay visible at any age; plain stopped and done cards fade the
   assert.equal(out.needs["chains/stopped"][0].key, "proj/r-dead");
   assert.equal(out.needs["chains/running"][0].key, "proj/r-blocked");
 });
+
+test("a run in a keyed folder shows the project's plain name and keeps the full key", () => {
+  const it = only(run("live", { slug: "proj-1a2b3c4d" }));
+  assert.equal(it.project, "proj");
+  assert.equal(it.key, "proj-1a2b3c4d/20261112-090000");
+});

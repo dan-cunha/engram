@@ -414,7 +414,7 @@ function isChainDriverProcess(pid, runDir) {
 // A detached driver is recorded under its launcher's pid (caffeinate or itself) until it claims the run under its own.
 const ownDriverPids = () => [process.pid, process.ppid];
 
-function liveDriverPid(runDir) {
+export function liveDriverPid(runDir) {
   const pid = readDriverPid(runDir);
   if (!pid || ownDriverPids().includes(pid) || !processAlive(pid) || !isChainDriverProcess(pid, runDir)) return null;
   return pid;

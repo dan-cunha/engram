@@ -7,6 +7,7 @@ import { join, basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { writeRunJson } from "../lib/run-layout.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { createAutotorchRunDir, autotorchRoot as layoutRoot } from "../lib/autotorch-layout.mjs";
 import { autotorchRoot, allRunDirs, findRunDir, isRunDirPathInAnyRoot } from "../lib/app-run-roots.mjs";
 import { listRuns } from "../lib/chain-runs.mjs";
@@ -32,7 +33,7 @@ test("the root the app reads is the one auto-torch runs are written under", () =
   const dir = createAutotorchRunDir(proj);
   writeRunJson(dir, autotorchJson(proj));
   assert.deepEqual(allRunDirs(), [dir]);
-  assert.equal(findRunDir("proj", basename(dir)), dir);
+  assert.equal(findRunDir(projectKey(proj), basename(dir)), dir);
   assert.equal(isRunDirPathInAnyRoot(dir), true);
   assert.equal(listRuns({ cwd: proj }).length, 1);
 }));

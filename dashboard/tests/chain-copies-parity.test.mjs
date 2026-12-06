@@ -54,6 +54,13 @@ test("chain's terminal-wave is torch's terminal-wave", { skip: !existsSync(TORCH
   assert.equal(readFileSync(CHAIN_TERMINAL_WAVE, "utf8"), readFileSync(TORCH_TERMINAL_WAVE, "utf8"));
 });
 
+const TORCH_PROJECT_KEY = new URL("../../torch/lib/project-key.mjs", import.meta.url);
+const CHAIN_PROJECT_KEY = new URL("../../chain/lib/project-key.mjs", import.meta.url);
+
+test("chain's project-key is torch's project-key", { skip: !existsSync(TORCH_PROJECT_KEY) && "no torch sibling" }, () => {
+  assert.equal(readFileSync(CHAIN_PROJECT_KEY, "utf8"), readFileSync(TORCH_PROJECT_KEY, "utf8"));
+});
+
 for (const file of ["paths-config.mjs", "torch-forward.mjs"]) {
   const ENGRAM_COPY = new URL(`../../engram/lib/${file}`, import.meta.url);
   const DASHBOARD_COPY = new URL(`../lib/${file}`, import.meta.url);

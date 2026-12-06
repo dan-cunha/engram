@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { serve } from "../lib/server.mjs";
 import { ROUTE_MAP, routeKey } from "../lib/route-map.mjs";
 import { skip, bootChrome, openPage } from "./chrome-helpers.mjs";
+import { projectKey } from "../../chain/lib/project-key.mjs";
 
 const RUN = "20261012-100000";
 const HEALTH_GROUP = "Smoke group";
@@ -67,14 +68,15 @@ function fixture() {
   mkdirSync(join(proj, ".engram"), { recursive: true });
   writeFileSync(join(cfg, "engram", "sam.md"), "---\nname: sam\ntype: identity\nscope: global\nlast_verified: 2026-08-01\nttl: live\ntokens: 6\n---\nSam.\n");
   writeFileSync(join(proj, ".engram", "keep-one.md"), "---\nname: keep-one\ntype: ref\nscope: project\nlast_verified: 2026-08-01\nttl: 90d\ntokens: 12\n---\nkeep one summary\n\ndetail\n");
-  mkdirSync(join(cfg, "torch", "saved", "proj"), { recursive: true });
-  writeFileSync(join(cfg, "torch", "saved", "proj", "wip.md"), `---\ntitle: work in progress\nname: wip\nscope: project\nlast_verified: 2026-08-01\nttl: 30d\nproject: ${proj}\n---\ntorch body\n`);
+  const slug = projectKey(proj);
+  mkdirSync(join(cfg, "torch", "saved", slug), { recursive: true });
+  writeFileSync(join(cfg, "torch", "saved", slug, "wip.md"), `---\ntitle: work in progress\nname: wip\nscope: project\nlast_verified: 2026-08-01\nttl: 30d\nproject: ${proj}\n---\ntorch body\n`);
   writeFileSync(join(proj, ".engram", "PENDING"), JSON.stringify({
     proposed_at: "2026-08-10T00:00:00Z", name: "proposed-thing", type: "pref", scope: "project",
     last_verified: "2026-08-10", ttl: "live", tokens: 5, priority: 0, hard: false, overridable: true, body: "a proposed preference",
   }) + "\n");
 
-  const runDir = join(cfg, "chain", "proj", RUN);
+  const runDir = join(cfg, "chain", slug, RUN);
   mkdirSync(join(runDir, "tools"), { recursive: true });
   writeFileSync(join(runDir, "run.json"), JSON.stringify({ goal: `Done when: ${RUN} holds`, check: null, cwd: proj, started: "2026-10-12T10:00:00Z", budgets: { gen_wall_clock_hours: 3 } }));
   writeFileSync(join(runDir, "gen-0.torch.md"), "# opener\n\n## Next   step one\n");

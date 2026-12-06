@@ -1,8 +1,9 @@
-// The run directory, <configDir>/chain/<repoSlug>/<runStamp>/: every name in it is spelled here. Auto-torch runs written before they had their own root also sit under it.
+// The run directory, <configDir>/chain/<repoSlug>/<runStamp>/, where repoSlug is <folder name>-<hash of the project path>: every name in it is spelled here. Auto-torch runs written before they had their own root also sit under it.
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, basename, dirname, isAbsolute, relative, sep } from "node:path";
 import { configDir, findProjectRoot } from "./paths.mjs";
 import { runKey, generationFile, generationIndex } from "./run-keys.mjs";
+import { projectKey } from "./project-key.mjs";
 
 export { runKey };
 
@@ -18,7 +19,9 @@ const byNumber = (a, b) => a - b;
 
 export function chainRoot() { return join(configDir(), "chain"); }
 
-export function repoSlug(cwd) { return basename(findProjectRoot(cwd)); }
+export const autotorchRoot = () => join(configDir(), "autotorch");
+
+export const repoSlug = (cwd) => projectKey(findProjectRoot(cwd));
 
 export const repoRunsDir = (slug) => join(chainRoot(), slug);
 

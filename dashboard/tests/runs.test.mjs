@@ -11,6 +11,7 @@ const handoff = (extra = {}) => ({ abs: "/r/app/.engram/stash/a.md", name: "a", 
 test("projectOf is the project directory's name", () => {
   assert.equal(Runs.projectOf("/r/app/.engram/stash"), "app");
   assert.equal(Runs.projectOf("/r/app"), "app");
+  assert.equal(Runs.projectOf("/cfg/torch/saved/app-1a2b3c4d"), "app");
 });
 
 test("plainTitle drops the Done when label and shortens MR links", () => {
@@ -42,6 +43,22 @@ test("handoffRunKey: a run field counts only when that run is in the list", () =
   assert.equal(Runs.handoffRunKey(handoff({ run: "app/20261112-090000" }), [run()]), "app/20261112-090000");
   assert.equal(Runs.handoffRunKey(handoff({ run: "app/20261112-090000" }), []), null);
   assert.equal(Runs.handoffRunKey(handoff({ run: "app/20261112-090000" }), undefined), null);
+});
+
+test("handoffRunKey: a run field saved before the run moved to its keyed folder still finds that run and answers its current key", () => {
+  const moved = run({ slug: "app-1a2b3c4d" });
+  assert.equal(Runs.handoffRunKey(handoff({ run: "app/20261112-090000" }), [moved]), "app-1a2b3c4d/20261112-090000");
+  assert.equal(Runs.handoffRunKey(handoff({ run: "app/20261112-090001" }), [moved]), null);
+});
+
+test("handoffRunKey: an older handoff finds a run whose slug carries the project key by the project's plain name", () => {
+  assert.equal(Runs.handoffRunKey(handoff(), [run({ slug: "app-1a2b3c4d" })]), "app-1a2b3c4d/20261112-090000");
+});
+
+test("projectName drops the project key suffix and leaves plain names alone", () => {
+  assert.equal(Runs.projectName("app-1a2b3c4d"), "app");
+  assert.equal(Runs.projectName("app"), "app");
+  assert.equal(Runs.projectName("build-deadbeef-1a2b3c4d"), "build-deadbeef");
 });
 
 test("handoffRunKey: an older handoff finds its run by project and the start of the goal, newest first", () => {

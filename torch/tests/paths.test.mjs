@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { findProjectRoot, projectStoreDir, torchConfigFiles } from "../lib/paths.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { projectKey } from "../lib/project-key.mjs";
+import { findProjectRoot, projectStoreDir, torchConfigFiles, savedDir, savedRoot, retiredRoot, retiredDir } from "../lib/paths.mjs";
 
 const mk = (...parts) => { const dir = join(...parts); mkdirSync(dir, { recursive: true }); return dir; };
 const tmp = (prefix) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -60,3 +62,43 @@ test("a .torch directory marks the project root when no .git is above it", () =>
     });
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
+
+function withConfigDir(fn) {
+  const base = tmp("torch-saved-key-");
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = join(base, "cfg");
+  try { return fn(base); } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prev;
+    rmSync(base, { recursive: true, force: true });
+  }
+}
+
+test("two projects with the same folder name get different saved and retired folders", () => withConfigDir((base) => {
+  const a = mk(base, "a", "app");
+  const b = mk(base, "b", "app");
+  mk(a, ".git"); mk(b, ".git");
+  assert.notEqual(savedDir(a), savedDir(b));
+  assert.notEqual(retiredDir(a), retiredDir(b));
+  assert.match(savedDir(a), /\/saved\/app-[0-9a-f]{8}$/);
+  assert.equal(savedDir(a), savedDir(join(a, ".git")));
+}));
+
+test("saved and retired lookups are pure: a legacy folder named by basename stays in place and is not read", () => withConfigDir((base) => {
+  const a = mk(base, "a", "app");
+  mk(a, ".git");
+  for (const root of [savedRoot(), retiredRoot()]) {
+    mk(root, "app");
+    writeFileSync(join(root, "app", "wip.md"), "kept");
+  }
+  assert.equal(existsSync(savedDir(a)), false);
+  assert.equal(existsSync(retiredDir(a)), false);
+  assert.equal(readFileSync(join(savedRoot(), "app", "wip.md"), "utf8"), "kept");
+  assert.equal(readFileSync(join(retiredRoot(), "app", "wip.md"), "utf8"), "kept");
+}));
+
+test("a path spelled in the wrong case keys like the true-case path on a case-insensitive volume", () => withConfigDir((base) => {
+  const dir = mk(base, "CaseT");
+  const miscased = join(base, "caset");
+  if (!existsSync(miscased)) return;
+  assert.equal(projectKey(miscased), projectKey(dir));
+}));

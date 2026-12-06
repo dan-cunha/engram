@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, existsSync, realpathSync, rmSync } from "node:f
 import { join, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { createRunDir, writeRunJson, chainRoot, isStopped, isCleared, runKeyOf } from "../lib/run-layout.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { createAutotorchRunDir, AUTOTORCH_RUN_SUFFIX } from "../lib/autotorch-layout.mjs";
 import { autotorchRoot, findRunDir, allRunDirs, isRunDirPathInAnyRoot } from "../lib/app-run-roots.mjs";
 import { listRuns, runSummary } from "../lib/chain-runs.mjs";
@@ -27,7 +28,7 @@ const autotorchJson = (proj) => ({ kind: "autotorch", goal: "Run the tests.", cw
 const chainJson = (proj) => ({ goal: "g", cwd: proj, started: new Date().toISOString(), check: "true" });
 
 function legacyAutotorchRun(proj, name = "20260101-000000") {
-  const dir = join(chainRoot(), "proj", name);
+  const dir = join(chainRoot(), projectKey(proj), name);
   mkdirSync(dir, { recursive: true });
   writeRunJson(dir, autotorchJson(proj));
   return dir;
@@ -35,7 +36,7 @@ function legacyAutotorchRun(proj, name = "20260101-000000") {
 
 test("a new auto-torch run lands under the auto-torch root, not the chain root", () => withSandbox((proj) => {
   const dir = createAutotorchRunDir(proj);
-  assert.equal(dir.startsWith(join(autotorchRoot(), "proj") + "/"), true);
+  assert.equal(dir.startsWith(join(autotorchRoot(), projectKey(proj)) + "/"), true);
   assert.equal(basename(dir).endsWith(AUTOTORCH_RUN_SUFFIX), true);
   assert.equal(existsSync(chainRoot()), false);
   assert.equal(autotorchRoot().startsWith(process.env.CLAUDE_CONFIG_DIR), true);
@@ -47,8 +48,8 @@ test("a chain run and an auto-torch run made in the same second get different ru
   const autotorchDir = createAutotorchRunDir(proj);
   writeRunJson(autotorchDir, autotorchJson(proj));
   assert.notEqual(runKeyOf(chainDir), runKeyOf(autotorchDir));
-  assert.equal(findRunDir("proj", basename(chainDir)), chainDir);
-  assert.equal(findRunDir("proj", basename(autotorchDir)), autotorchDir);
+  assert.equal(findRunDir(projectKey(proj), basename(chainDir)), chainDir);
+  assert.equal(findRunDir(projectKey(proj), basename(autotorchDir)), autotorchDir);
 }));
 
 test("listRuns shows new, legacy and chain runs together, for this repo and for all", () => withSandbox((proj) => {
@@ -71,7 +72,7 @@ test("a legacy auto-torch run resolves, reads, stops and clears; so does a new o
   const fresh = createAutotorchRunDir(proj);
   writeRunJson(fresh, autotorchJson(proj));
   for (const dir of [legacy, fresh]) {
-    assert.equal(findRunDir("proj", basename(dir)), dir);
+    assert.equal(findRunDir(projectKey(proj), basename(dir)), dir);
     assert.equal(resolveRun(basename(dir), proj), dir);
     assert.equal(isRunDirPathInAnyRoot(dir), true);
     assert.equal(runSummary(dir).kind, "autotorch");
@@ -86,13 +87,13 @@ test("a legacy auto-torch run resolves, reads, stops and clears; so does a new o
 
 test("a path outside both roots is not a run dir path", () => withSandbox((proj) => {
   assert.equal(isRunDirPathInAnyRoot(join(proj, "proj", "x")), false);
-  assert.equal(isRunDirPathInAnyRoot(join(autotorchRoot(), "proj")), false);
+  assert.equal(isRunDirPathInAnyRoot(join(autotorchRoot(), projectKey(proj))), false);
 }));
 
 test("resolveRun names both roots it looked in when a bare name matches nothing", () => withSandbox((proj) => {
   assert.throws(() => resolveRun("20260101-000000-auto", proj), (e) => {
-    assert.ok(e.message.includes(join(chainRoot(), "proj", "20260101-000000-auto")), e.message);
-    assert.ok(e.message.includes(join(autotorchRoot(), "proj", "20260101-000000-auto")), e.message);
+    assert.ok(e.message.includes(join(chainRoot(), projectKey(proj), "20260101-000000-auto")), e.message);
+    assert.ok(e.message.includes(join(autotorchRoot(), projectKey(proj), "20260101-000000-auto")), e.message);
     return true;
   });
 }));

@@ -63,7 +63,12 @@ var Work = (function () {
   function isFolded(g) { return ui.folded[g] != null ? !!ui.folded[g] : !!FOLDED_BY_DEFAULT[g]; }
   function doneGroup(t) { return isFinite(t) && new Date(t).toDateString() === new Date().toDateString() ? "done" : "earlier"; }
   function plainResult(t) { return t ? String(t).replace(/\*\*|`/g, "") : ""; }
-  function isDismissed(x) { var at = work.dismissed[x.key]; return at != null && x.dismissable && !(x.active > at); }
+  function dismissedKeys(x) {
+    var keys = [x.key];
+    if (x.kind === "run") Object.keys(work.dismissed).forEach(function (k) { if (k !== x.key && k.indexOf("run:") === 0 && RUNS.sameRunKey(k.slice(4), x.key.slice(4))) keys.push(k); });
+    return keys;
+  }
+  function isDismissed(x) { var at = dismissedKeys(x).map(function (k) { return work.dismissed[k]; }).filter(function (v) { return v != null; })[0]; return at != null && x.dismissable && !(x.active > at); }
   function isReview(r) { return vocab().isReviewRun(plainTitle(r.name || r.heading)); }
   function runActive(r) { var t = toMs(r.active); return isFinite(t) ? t : toMs(r.started); }
   function newestMs(list) { return list.reduce(function (m, t) { return isFinite(t) && !(t <= m) ? t : m; }, NaN); }
@@ -120,7 +125,7 @@ var Work = (function () {
       review: !!newest && isReview(newest), tag: runTag(newest), started: newest ? toMs(newest.started) : NaN,
       active: active, dismissable: !live && !!links.length, result: told ? plainResult(told.result) : "",
       title: it.title || it.key || "", meta: meta.filter(Boolean).join(" · "), ref: it.title ? it.key : "", status: shown, tone: wait ? "wait" : it.tone, queued: group === "queued" ? queuedText(queued) : "",
-      text: [it.key, it.title, it.status].concat(mrs.map(function (c) { return c.key + " " + c.title; }), runs.map(function (r) { return r.slug + " " + r.goal; })).join(" "),
+      text: [it.key, it.title, it.status].concat(mrs.map(function (c) { return c.key + " " + c.title; }), runs.map(function (r) { return RUNS.projectName(r.slug) + " " + r.goal; })).join(" "),
     };
   }
 
@@ -131,10 +136,10 @@ var Work = (function () {
 
   function runItem(r) {
     var k = runKey(r), state = r.state.replace(/-/g, " ");
-    var meta = [r.slug, r.state === "done" || r.state === "live" ? "" : state, r.latestGen > 1 ? r.latestGen + " generations" : ""];
+    var meta = [RUNS.projectName(r.slug), r.state === "done" || r.state === "live" ? "" : state, r.latestGen > 1 ? r.latestGen + " generations" : ""];
     return { kind: "run", key: "run:" + k, group: runGroup(r), state: stateOf(r.state, false), runs: [k], review: isReview(r), started: toMs(r.started), active: runActive(r),
       dismissable: r.state !== "live", result: plainResult(r.result),
-      title: RUNS.runTitle(r, vocab()), meta: meta.filter(Boolean).join(" · "), ref: r.slug, status: meta.slice(1).filter(Boolean).join(" · "), text: [r.slug, r.run, r.goal, r.name, r.heading].join(" ") };
+      title: RUNS.runTitle(r, vocab()), meta: meta.filter(Boolean).join(" · "), ref: RUNS.projectName(r.slug), status: meta.slice(1).filter(Boolean).join(" · "), text: [RUNS.projectName(r.slug), r.run, r.goal, r.name, r.heading].join(" ") };
   }
 
   function handoffItem(x) {
@@ -423,7 +428,10 @@ var Work = (function () {
 
   function dismiss(items, undo) {
     var body = {};
-    items.forEach(function (x) { body[x.key] = undo ? null : isFinite(x.active) ? x.active : Date.now(); work.dismissed[x.key] = body[x.key]; if (undo) delete work.dismissed[x.key]; });
+    items.forEach(function (x) {
+      if (!undo) { body[x.key] = isFinite(x.active) ? x.active : Date.now(); work.dismissed[x.key] = body[x.key]; return; }
+      dismissedKeys(x).forEach(function (k) { body[k] = null; delete work.dismissed[k]; });
+    });
     if (!undo && items.some(function (x) { return x.key === ui.item; })) { ui.item = null; ui.drawer = false; syncHash(); }
     paintWork();
     return api("/api/work/dismissed", { method: "POST", body: { items: body } }).then(function (res) { work.dismissed = res.dismissed || {}; paintWork(); },
@@ -742,7 +750,7 @@ var Work = (function () {
       if (!BOARD.visible(CHAIN_BOARD, face, now)) return;
       var cell = face.needs ? BOARD.chainNeedsCell(board, runTag(r).toLowerCase()) : null;
       var place = cell ? BOARD.placeOf({ stage: cell.stage, state: cell.state, needs: true, since: since, reason: face.reason }) : face;
-      out.push({ key: x.key, jira: "", x: x, card: { key: runKey(r), title: x.title, project: r.slug, children: [] }, place: place, face: { board: CHAIN_BOARD, place: face }, needs: face.needs, live: r.state === "live" });
+      out.push({ key: x.key, jira: "", x: x, card: { key: runKey(r), title: x.title, project: RUNS.projectName(r.slug), children: [] }, place: place, face: { board: CHAIN_BOARD, place: face }, needs: face.needs, live: r.state === "live" });
     });
     return out;
   }

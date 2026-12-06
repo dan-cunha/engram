@@ -9,6 +9,7 @@ import { pendingDir, paneKey, writePending, claimPending } from "../lib/pending.
 import { holdsWaitingTorch } from "../lib/pane-pending.mjs";
 import { torchConfigFiles, findProjectRoot, sharedProjectRoot, savedDir as torchSavedDir, ROOT_MARKERS } from "../lib/paths.mjs";
 import { parseFrontmatter, deriveTitle } from "../lib/text.mjs";
+import { projectKey } from "../lib/project-key.mjs";
 import { env, tc, draft, savedDir } from "./cli-helpers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -406,12 +407,12 @@ test("the project root honours ENGRAM_ROOT, then maps a linked worktree to its m
       assert.equal(findProjectRoot(wt), join(base, "wt"));
       assert.equal(sharedProjectRoot(wt), main);
       assert.equal(torchConfigFiles(wt).project, join(main, ".torch", "config.json"));
-      assert.equal(basename(torchSavedDir(wt)), "main");
+      assert.equal(basename(torchSavedDir(wt)), projectKey(main));
       const override = dir("override-root");
       process.env.ENGRAM_ROOT = override;
       assert.equal(sharedProjectRoot(wt), override);
       assert.equal(torchConfigFiles(wt).project, join(override, ".torch", "config.json"));
-      assert.equal(basename(torchSavedDir(wt)), "override-root");
+      assert.equal(basename(torchSavedDir(wt)), projectKey(override));
       process.env.ENGRAM_ROOT = "";
       assert.equal(sharedProjectRoot(wt), main);
     } finally {
