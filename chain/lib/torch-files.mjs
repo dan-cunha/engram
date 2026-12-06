@@ -5,7 +5,7 @@ import { join, basename, dirname, resolve } from "node:path";
 import { configDir, globalStoreDir, sharedProjectRoot, readJsonObject, mergeKeys } from "./paths.mjs";
 import { parseFrontmatter } from "./text.mjs";
 import { projectKey } from "./project-key.mjs";
-import { sameRunKey } from "./run-keys.mjs";
+import { sameRunKey, slugOfKey } from "./run-keys.mjs";
 
 const DEFAULT_CUT_THRESHOLD_TOKENS = 110000;
 
@@ -109,13 +109,14 @@ export function saveTorch(cwd, { name, title, body, run, kind }) {
 }
 
 export function dropSavedTorchesOfRun(runKey) {
+  const ownFolder = slugOfKey(runKey);
   for (const folder of namesIn(savedRoot())) {
     const dir = join(savedRoot(), folder);
     if (!isDirectory(dir)) continue;
     for (const abs of savedFilesIn(dir)) {
       let run = null;
       try { run = parseSaved(abs).run; } catch {}
-      if (sameRunKey(run, runKey)) rmSync(abs);
+      if (run === runKey || (folder === ownFolder && sameRunKey(run, runKey))) rmSync(abs);
     }
   }
 }

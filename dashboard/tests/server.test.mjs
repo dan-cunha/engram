@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, appendFileSync, rmSync, readdirSync, realpathSync, symlinkSync } from "node:fs";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
@@ -223,6 +223,25 @@ test("chain clear drops the stashes that name the run, in any store, and leaves 
   writeStash(e.proj, { dir, name: "chain-done-x-followup", title: "chain done: x followup", body: "# followup\n", run: `${e.slug}/20261013-100000`, kind: "chain-done" });
   assert.deepEqual((await s.call(`${runPath}/clear`, { method: "POST" })).json, { ok: true });
   assert.deepEqual(readdirSync(savedDirOf(e)).sort(), ["chain-done-x-followup.md", "unrelated.md", "wip.md"]);
+  s.stop();
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+test("chain clear drops an earlier-key torch only from the run's own folder, and never another project's alias-only match", async () => {
+  const e = chainFixture();
+  const runPath = runPathOf(e);
+  const s = await boot(e);
+  const own = savedDirOf(e);
+  const elsewhere = savedDirOf(e, "other-5e6f7a8b");
+  mkdirSync(elsewhere, { recursive: true });
+  const name = basename(e.proj);
+  writeStash(e.proj, { dir: own, name: "earlier-key", title: "earlier key", body: "# a\n", run: `${name}-aaaa1111/${CHAIN_RUN}` });
+  writeStash(e.proj, { dir: elsewhere, name: "bare-elsewhere", title: "bare elsewhere", body: "# b\n", run: `${name}/${CHAIN_RUN}` });
+  writeStash(e.proj, { dir: elsewhere, name: "keyed-elsewhere", title: "keyed elsewhere", body: "# c\n", run: `${name}-aaaa1111/${CHAIN_RUN}` });
+  writeStash(e.proj, { dir: elsewhere, name: "exact-elsewhere", title: "exact elsewhere", body: "# d\n", run: `${e.slug}/${CHAIN_RUN}` });
+  assert.deepEqual((await s.call(`${runPath}/clear`, { method: "POST" })).json, { ok: true });
+  assert.deepEqual(readdirSync(own).sort(), ["wip.md"]);
+  assert.deepEqual(readdirSync(elsewhere).sort(), ["bare-elsewhere.md", "keyed-elsewhere.md"]);
   s.stop();
   rmSync(e.base, { recursive: true, force: true });
 });

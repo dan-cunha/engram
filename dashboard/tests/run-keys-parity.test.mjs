@@ -36,6 +36,8 @@ test("both sameRunKey copies agree on equal, legacy-vs-keyed, and unrelated keys
     ["site-1a2b3c4d/20261201-090000", "site/20261201-090000"],
     ["build-deadbeef/20261201-090000", "build-deadbeef-1a2b3c4d/20261201-090000"],
     ["build/20261201-090000", "build-deadbeef-1a2b3c4d/20261201-090000"],
+    ["site-1a2b3c4d/20261201-090000", "site-5e6f7a8b/20261201-090000"],
+    ["site-1a2b3c4d/20261201-090000", "other-5e6f7a8b/20261201-090000"],
     [undefined, "site-1a2b3c4d/20261201-090000"],
     ["site-1a2b3c4d/20261201-090000", "no-slash"],
   ];

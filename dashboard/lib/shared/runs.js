@@ -17,8 +17,11 @@
   function sameRunKey(storedKey, currentKey) {
     if (storedKey === currentKey) return true;
     var stored = splitStoredKey(storedKey), current = splitStoredKey(currentKey);
-    return Boolean(stored && current && stored.run === current.run && stored.slug === current.slug.replace(/-[0-9a-f]{8}$/, ""));
+    if (!stored || !current || stored.run !== current.run) return false;
+    var a = stored.slug, b = current.slug;
+    return projectName(a) === projectName(b) || a === projectName(b) || projectName(a) === b;
   }
+  function slugOfKey(key) { var k = splitStoredKey(key); return k ? k.slug : null; }
   function projectName(slug) { return String(slug).replace(/-[0-9a-f]{8}$/, ""); }
   function splitRunKey(key) { var p = key.split("/"); return { slug: p[0], run: p[1] }; }
   function generationFile(n, kind) {
@@ -51,7 +54,7 @@
   }
 
   root.EngramRuns = {
-    toMs: toMs, runKey: runKey, sameRunKey: sameRunKey, projectName: projectName, splitRunKey: splitRunKey, generationFile: generationFile, generationIndex: generationIndex, projectOf: projectOf, plainTitle: plainTitle, plainGoal: plainGoal, runTitle: runTitle,
+    toMs: toMs, runKey: runKey, sameRunKey: sameRunKey, slugOfKey: slugOfKey, projectName: projectName, splitRunKey: splitRunKey, generationFile: generationFile, generationIndex: generationIndex, projectOf: projectOf, plainTitle: plainTitle, plainGoal: plainGoal, runTitle: runTitle,
     handoffTitle: handoffTitle, isFinishedChain: isFinishedChain, handoffRunKey: handoffRunKey,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
