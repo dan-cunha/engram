@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { deriveTitle, slugify } from "./text.mjs";
-import { listStashes, writeStash, popStash, pruneChainDoneStashes, pruneBlockedStashes, retiredStashDir, listAllStashes, renameStash, importLegacyStashes } from "./stash.mjs";
-import { renderDraft, resolveSession, torchFit, prepareConfig, PREPARE_DEFAULTS } from "./torch.mjs";
+import { listStashes, writeStash, popStash, pruneChainDoneStashes, pruneBlockedStashes, retiredStashDir, listAllStashes, renameStash } from "./stash.mjs";
+import { renderDraft, resolveSession, firstCwd, torchFit, prepareConfig, PREPARE_DEFAULTS } from "./torch.mjs";
 import { writePending, paneKey } from "./pending.mjs";
 import { trackerCommand, retiredBlockedKeyRefusal } from "./tracker.mjs";
 import { handoffCommands, draftPendCommands, configPrepareCommand } from "./commands.mjs";
@@ -141,20 +141,11 @@ function cmdFit(flags, pos) {
   console.log(`fit: ${f.n}/${f.cap} chars — ok`);
 }
 
-function firstTranscriptCwd(file) {
-  try {
-    for (const line of readFileSync(file, "utf8").split("\n", 200)) {
-      try { const cwd = JSON.parse(line).cwd; if (cwd) return cwd; } catch {}
-    }
-  } catch {}
-  return null;
-}
-
 // The Bash call that runs `torch --pend` may sit in another repo (`cd x && torch ...`); the session's own transcript records where the session lives.
 function sessionProjectDir() {
   const id = process.env.CLAUDE_CODE_SESSION_ID;
   const transcript = id && resolveSession(CWD, id);
-  return (transcript && firstTranscriptCwd(transcript.main)) || CWD;
+  return (transcript && firstCwd(transcript.main)) || CWD;
 }
 
 function cmdPend(flags) {
@@ -207,7 +198,6 @@ function cmdStashPruneBlocked(apply) {
 
 function cmdStash(flags, pos) {
   if (pos[0] === "ls") return listStash(flags.all === true, { json: flags.json === true, dir: stashDirFlag(flags) });
-  if (pos[0] === "import-legacy") return cmdStashImportLegacy(flags.json === true);
   if (pos[0] === "prune" && flags.blocked === true) return cmdStashPruneBlocked(flags.apply === true);
   if (pos[0] === "prune") {
     const names = pruneChainDoneStashes(CWD, { apply: flags.apply === true });
@@ -244,20 +234,6 @@ function cmdStash(flags, pos) {
   const savedName = basename(abs, ".md");
   if (json) { console.log(JSON.stringify({ ok: true, path: abs, name: savedName, title })); return; }
   console.log(`stashed: ${abs}  [${title}]  — ${PROG} resume ${savedName}  (rename: ${PROG} stash rename ${savedName} "<title>")`);
-}
-
-function cmdStashImportLegacy(json) {
-  const result = importLegacyStashes(CWD);
-  if (json) { console.log(JSON.stringify({ ok: true, ...result })); return; }
-  for (const r of result.copied) console.log(`copied   ${r.name}  ${r.from} → ${r.to}`);
-  for (const r of result.skipped) console.log(`skipped  ${r.name}  identical copy already saved`);
-  for (const r of result.clashes) console.log(`CLASH    ${r.name}  differs from ${r.to}; not overwritten`);
-  console.log(`imported ${result.copied.length}, skipped ${result.skipped.length}, clashes ${result.clashes.length}`);
-  const { retired } = result;
-  for (const r of retired.copied) console.log(`retired copied   ${r.name}  ${r.from} → ${r.to}`);
-  for (const r of retired.skipped) console.log(`retired skipped  ${r.name}  identical copy already saved`);
-  for (const r of retired.clashes) console.log(`retired CLASH    ${r.name}  differs from ${r.to}; not overwritten`);
-  console.log(`retired imported ${retired.copied.length}, skipped ${retired.skipped.length}, clashes ${retired.clashes.length}`);
 }
 
 function cmdConfig(flags, pos) {

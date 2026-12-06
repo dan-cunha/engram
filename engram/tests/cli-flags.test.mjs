@@ -33,7 +33,6 @@ test("every flag each command reads is on its own allowlist", () => {
   eng(e, ["stash", "--yes", "--name", "t", "--title", "ti", "--max", "3500", "--run", "p/1", "--kind", "chain-blocked", "body"]);
   eng(e, ["stash", "ls", "--all", "--json"]);
   eng(e, ["stash", "rename", "t", "--title", "retitled", "--json"]);
-  eng(e, ["stash", "import-legacy", "--json"]);
   eng(e, ["stash", "prune"]);
   eng(e, ["fit", "--max", "10", "--json", "short"]);
   eng(e, ["config", "prepare", "--json"]);

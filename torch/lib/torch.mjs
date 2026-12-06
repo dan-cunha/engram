@@ -27,7 +27,7 @@ function jsonlIn(dir) {
   catch { return []; }
 }
 
-function firstCwd(path) {
+export function firstCwd(path) {
   try {
     for (const line of readFileSync(path, "utf8").split("\n", 200)) {
       if (!line.trim()) continue;
@@ -189,7 +189,7 @@ function countedLinesIn(blob) {
 }
 
 /** Inherited traps and beliefs ride the paste chain, never disk — the prior torch is in this session's transcript. */
-export function inheritedCounted(session, kind, cap = 3500) {
+export function inheritedCounted(session, kind, cap = PREPARE_DEFAULTS.max_torch_chars) {
   let lines;
   try { lines = readFileSync(session.main, "utf8").split("\n"); } catch { return null; }
   const records = [];
