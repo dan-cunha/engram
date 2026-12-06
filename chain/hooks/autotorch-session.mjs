@@ -26,7 +26,8 @@ function markSession({ env, sessionId }) {
   const line = `export ${NESTED_MARKER}=${sessionIdentity(env, sessionId) || "unknown"}`;
   let existing = "";
   try { existing = readFileSync(env.CLAUDE_ENV_FILE, "utf8"); } catch {}
-  if (!existing.split("\n").includes(line)) appendFileSync(env.CLAUDE_ENV_FILE, `${line}\n`);
+  const lastMarker = existing.split("\n").findLast((l) => l.startsWith(`export ${NESTED_MARKER}=`));
+  if (lastMarker !== line) appendFileSync(env.CLAUDE_ENV_FILE, `${line}\n`);
 }
 
 const paneStateIgnored = ({ env, sessionId, cfg }) => env.ENGRAM_CHAIN_RUN || isNestedSession(env, sessionId) || !paneKey(env) || autofireDisabled(env, cfg);

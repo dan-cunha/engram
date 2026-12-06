@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { configDir } from "./paths.mjs";
 import { paneKey, holdsWaitingTorch, PENDING_MAX_AGE_MS } from "./pane-pending.mjs";
 import { isRunDir, recordGenSession } from "./run-layout.mjs";
@@ -72,17 +73,40 @@ export function writeState(path, state) {
   renameSync(tmp, path);
 }
 
+// Compares against the raw file, so a key outside the normalized shape, an older version or a corrupt file counts as a difference.
+// A missing file matches a state equal to what reading it yields, so an ordinary prompt in an unarmed pane writes nothing.
+export function stateMatchesFile(path, state) {
+  let raw;
+  try { raw = readFileSync(path, "utf8"); } catch { return isDeepStrictEqual(state, readState(path)); }
+  try { return isDeepStrictEqual(JSON.parse(raw), { ...state, version: STATE_VERSION }); } catch { return false; }
+}
+
 export const STATE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-// A file is only a candidate once it is idle and unarmed: an armed pane that goes unprompted keeps its file, and an unarmed one reads the same as no file.
+const NOTICE_SUFFIX = ".notice.json";
+const TMP_FILE = /\.json\.\d+\.tmp$/;
+
+const sameFile = (a, b) => a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.size === b.size;
+
+// A state file is only a candidate once it is idle and unarmed: an armed pane that goes unprompted keeps its file, and an unarmed one reads the same as no file.
+// Its notice file goes with it and never on its own. Residual race: a write landing between the last stat and the rm is still lost.
 export function pruneStaleState(keepPath, now = Date.now()) {
+  const dir = dirname(keepPath);
   let names;
-  try { names = readdirSync(dirname(keepPath)); } catch { return; }
+  try { names = readdirSync(dir); } catch { return; }
   for (const name of names) {
-    const path = join(dirname(keepPath), name);
-    if (!name.endsWith(".json") || path === keepPath) continue;
+    const path = join(dir, name);
+    if (path === keepPath) continue;
     try {
-      if (now - statSync(path).mtimeMs > STATE_RETENTION_MS && !readState(path).armed) rmSync(path);
+      if (TMP_FILE.test(name)) {
+        if (now - statSync(path).mtimeMs > STATE_RETENTION_MS) rmSync(path, { force: true });
+        continue;
+      }
+      if (!name.endsWith(".json") || name.endsWith(NOTICE_SUFFIX)) continue;
+      const seen = statSync(path);
+      if (now - seen.mtimeMs <= STATE_RETENTION_MS || readState(path).armed || !sameFile(seen, statSync(path))) continue;
+      rmSync(path);
+      rmSync(join(dir, name.replace(/\.json$/, NOTICE_SUFFIX)), { force: true });
     } catch {}
   }
 }

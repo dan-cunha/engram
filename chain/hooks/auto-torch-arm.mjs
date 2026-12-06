@@ -3,10 +3,9 @@
 // A background task's <task-notification> block is not human: a submission of nothing else changes only the turn's origin.
 // Every other human prompt, including the `go` typed after a handoff's /clear, keeps the arm. Any failure leaves the prompt alone.
 import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { paneKey, PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
-import { statePath, readState, writeState, pruneStaleState, isNestedSession } from "../lib/autotorch-state.mjs";
+import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession } from "../lib/autotorch-state.mjs";
 import { endRunSilently, autofireConfig, cleanText } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf, armPatterns } from "./autofire-patterns.mjs";
@@ -58,7 +57,7 @@ function main() {
       state: recorded,
       cfg,
     });
-    if (state && !isDeepStrictEqual(state, recorded)) {
+    if (state && !stateMatchesFile(path, state)) {
       writeState(path, state);
       pruneStaleState(path);
     }
