@@ -22,7 +22,12 @@ function armFromPane({ source, env, sessionId, cwd, maxChain }) {
 // Claude Code applies CLAUDE_ENV_FILE to the session's Bash env, so a `claude -p` it spawns inherits the marker while a session the user starts from the pane's shell does not.
 // An unknown identity still writes a marker, one that equals no real identity, so a child claude reads as nested.
 function markSession({ env, sessionId }) {
-  if (env.CLAUDE_ENV_FILE && !isNestedSession(env, sessionId)) appendFileSync(env.CLAUDE_ENV_FILE, `export ${NESTED_MARKER}=${sessionIdentity(env, sessionId) || "unknown"}\n`);
+  if (!env.CLAUDE_ENV_FILE || isNestedSession(env, sessionId)) return;
+  const line = `export ${NESTED_MARKER}=${sessionIdentity(env, sessionId) || "unknown"}`;
+  let existing = "";
+  try { existing = readFileSync(env.CLAUDE_ENV_FILE, "utf8"); } catch {}
+  const lastMarker = existing.split("\n").findLast((l) => l.startsWith(`export ${NESTED_MARKER}=`));
+  if (lastMarker !== line) appendFileSync(env.CLAUDE_ENV_FILE, `${line}\n`);
 }
 
 const paneStateIgnored = ({ env, sessionId, cfg }) => env.ENGRAM_CHAIN_RUN || isNestedSession(env, sessionId) || !paneKey(env) || autofireDisabled(env, cfg);

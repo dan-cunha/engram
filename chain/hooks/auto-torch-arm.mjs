@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { paneKey, PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
-import { statePath, readState, writeState, isNestedSession } from "../lib/autotorch-state.mjs";
+import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession } from "../lib/autotorch-state.mjs";
 import { endRunSilently, autofireConfig, cleanText } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf, armPatterns } from "./autofire-patterns.mjs";
@@ -50,13 +50,17 @@ function main() {
     const cfg = autofireConfig(input.cwd || process.cwd());
     if (autofireDisabled(env, cfg)) return;
     const path = statePath(env, input.session_id);
+    const recorded = readState(path);
     const { state, message, ended } = decideArm({
       prompt: input.prompt,
       sessionId: input.session_id,
-      state: readState(path),
+      state: recorded,
       cfg,
     });
-    if (state) writeState(path, state);
+    if (state && !stateMatchesFile(path, state)) {
+      writeState(path, state);
+      pruneStaleState(path);
+    }
     if (ended) { try { endRunSilently(ended, "disarmed"); } catch {} }
     if (message) console.log(JSON.stringify({ systemMessage: message, ...(message === ARMED_MESSAGE && { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: armedContext(cleanText(cfg.user_name, DEFAULT_USER_NAME)) } }) }));
   } catch {}

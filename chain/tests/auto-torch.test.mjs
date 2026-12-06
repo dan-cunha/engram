@@ -1,7 +1,7 @@
 // Armed auto-torch end to end: arm hook, Stop hook, torch pend, handoff claim, run dir, and the dashboard's read of it. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, realpathSync, chmodSync, utimesSync, statSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { decideArm } from "../hooks/auto-torch-arm.mjs";
 import { endArmedRun, endRunSilently } from "../lib/autotorch.mjs";
 import { readParked } from "../lib/run-layout.mjs";
 import { autotorchRoot } from "../lib/autotorch-layout.mjs";
-import { readState } from "../lib/autotorch-state.mjs";
+import { readState, writeState, pruneStaleState, STATE_RETENTION_MS } from "../lib/autotorch-state.mjs";
 import { armedContext } from "../lib/autofire-vocabulary.mjs";
 import { transcriptPath } from "../lib/chain-log.mjs";
 import { listRuns, runSummary, generationSummaries, generationState, runState } from "../lib/chain-runs.mjs";
@@ -257,7 +257,18 @@ test("every SessionStart marks the session's Bash env with its claude process, s
   const s = scaffold();
   load(s, "s1", "startup", { CLAUDE_PID: "4242" });
   load(s, "s2", "clear", { CLAUDE_PID: "4242" });
-  assert.deepEqual(readFileSync(envFile(s), "utf8").match(/^export ENGRAM_PANE_SESSION=.*$/gm), ["export ENGRAM_PANE_SESSION=4242", "export ENGRAM_PANE_SESSION=4242"]);
+  assert.deepEqual(readFileSync(envFile(s), "utf8").match(/^export ENGRAM_PANE_SESSION=.*$/gm), ["export ENGRAM_PANE_SESSION=4242"]);
+  load(s, "s3", "startup", { CLAUDE_PID: "5151" });
+  assert.deepEqual(readFileSync(envFile(s), "utf8").match(/^export ENGRAM_PANE_SESSION=.*$/gm), ["export ENGRAM_PANE_SESSION=4242", "export ENGRAM_PANE_SESSION=5151"]);
+});
+
+test("a session resuming after another took the env file re-exports its own marker, so the last export names the live session", () => {
+  const s = scaffold();
+  load(s, "s1", "startup");
+  load(s, "s2", "clear");
+  load(s, "s1", "resume");
+  load(s, "s1", "resume");
+  assert.deepEqual(readFileSync(envFile(s), "utf8").match(/^export ENGRAM_PANE_SESSION=.*$/gm), ["export ENGRAM_PANE_SESSION=s1", "export ENGRAM_PANE_SESSION=s2", "export ENGRAM_PANE_SESSION=s1"]);
 });
 
 test("without CLAUDE_PID the marker falls back to the hook's session id, then to the env session id, then to a marker that reads as nested", () => {
@@ -386,6 +397,74 @@ test("a corrupt pane state file disarms the pane: the Stop hook fires nothing", 
   prompt(s, "auto torch");
   writeFileSync(stateFile(s), "{not json");
   assert.equal(stop(s, `Done.\n\n${NEXT}`), null);
+});
+
+test("a prompt that leaves the pane state as it was does not rewrite the state file", () => {
+  const s = scaffold();
+  prompt(s, "auto torch");
+  const file = stateFile(s);
+  const long = new Date(Math.floor((Date.now() - 3_600_000) / 1000) * 1000);
+  utimesSync(file, long, long);
+  prompt(s, "carry on");
+  prompt(s, "another ordinary prompt");
+  assert.equal(statSync(file).mtimeMs, long.getTime());
+  prompt(s, "auto torch off");
+  assert.notEqual(statSync(file).mtimeMs, long.getTime());
+});
+
+test("a prompt clears the raw per-turn verifyFirst flag even when the normalized state is unchanged", () => {
+  const s = scaffold();
+  prompt(s, "auto torch");
+  const file = stateFile(s);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), verifyFirst: true }));
+  prompt(s, "carry on");
+  const after = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal("verifyFirst" in after, false);
+  assert.equal(after.armed, true);
+});
+
+test("pruneStaleState removes idle unarmed state files and keeps the current, recent and armed ones", () => {
+  const s = scaffold();
+  const dir = join(s.cfg, "engram-autofire");
+  const now = Date.now();
+  const old = new Date(now - STATE_RETENTION_MS - 60_000);
+  const make = (name, state, mtime) => {
+    writeState(join(dir, name), state);
+    utimesSync(join(dir, name), mtime, mtime);
+  };
+  const armed = { ...readState(join(dir, "none")), armed: true };
+  const unarmed = readState(join(dir, "none"));
+  make("current.json", unarmed, old);
+  make("stale-unarmed.json", unarmed, old);
+  make("stale-armed.json", armed, old);
+  make("recent-unarmed.json", unarmed, new Date(now));
+  pruneStaleState(join(dir, "current.json"), now);
+  assert.deepEqual(readdirSync(dir).sort(), ["current.json", "recent-unarmed.json", "stale-armed.json"]);
+});
+
+test("pruneStaleState drops a notice file only together with its pane's stale state file, and old leftover tmp files", () => {
+  const s = scaffold();
+  const dir = join(s.cfg, "engram-autofire");
+  const now = Date.now();
+  const old = new Date(now - STATE_RETENTION_MS - 60_000);
+  const fresh = readState(join(dir, "none"));
+  const make = (name, content) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), content);
+    utimesSync(join(dir, name), old, old);
+  };
+  const state = (armed) => JSON.stringify({ ...fresh, armed, version: 2 });
+  make("current.json", state(false));
+  make("current.notice.json", "{}");
+  make("armed.json", state(true));
+  make("armed.notice.json", "{}");
+  make("stale.json", state(false));
+  make("stale.notice.json", "{}");
+  make("orphan.notice.json", "{}");
+  make("stale.json.123.tmp", "{");
+  writeFileSync(join(dir, "recent.json.456.tmp"), "{");
+  pruneStaleState(join(dir, "current.json"), now);
+  assert.deepEqual(readdirSync(dir).sort(), ["armed.json", "armed.notice.json", "current.json", "current.notice.json", "orphan.notice.json", "recent.json.456.tmp"]);
 });
 
 test("writeState goes through tmp and rename: no partial file is left beside the state", () => {
