@@ -47,6 +47,33 @@ const FORBIDDEN = [
   "echo $(git push -f)",
 ];
 
+const WRAPPED_BYPASSES = [
+  "sudo git push origin main",
+  "sudo -u deploy git push -f",
+  "env X=1 git push origin main",
+  "env -i X=1 git push -f",
+  "X=1 command git push origin main",
+  "nohup git push origin main",
+  "time git push origin main",
+  "nice -n 5 git push origin main",
+  "timeout 30 git push origin main",
+  "sudo env X=1 nohup git push origin main",
+  "bash -c 'git push origin main'",
+  "sh -c \"git push -f origin x\"",
+  "zsh -lc 'cd repo && git push origin master'",
+  "bash -c \"bash -c 'git push origin main'\"",
+  "eval 'git push origin main'",
+  "xargs git push",
+  "echo main | xargs git push origin",
+  "xargs -n 1 git push origin",
+  "xargs -I {} git push origin {}",
+  "gh pr merge",
+  "gh pr merge 12 --squash",
+  "gh -R owner/repo pr merge 12",
+  "sudo gh pr merge 12",
+  "bash -c 'gh pr merge 12'",
+];
+
 const ALLOWED = [
   "git push",
   "git push origin feature-x",
@@ -59,6 +86,12 @@ const ALLOWED = [
   "git -C /repo push origin feature-x",
   "git -c user.name=x push origin feature-x",
   "cd repo && git push -u origin feature-x",
+  "sudo git push origin feature-x",
+  "env X=1 git push -u origin feature-x",
+  "bash -c 'git push origin feature-x'",
+  "gh pr view 12",
+  "gh pr create --fill",
+  "gh -R owner/repo pr list",
   "git status",
   "git log --oneline",
   "git commit -m 'git push -f'",
@@ -70,9 +103,12 @@ const ALLOWED = [
   "",
 ];
 
-for (const command of FORBIDDEN) {
+const onFeature = { currentBranch: () => "feature-x" };
+const onMain = { currentBranch: () => "main" };
+
+for (const command of [...FORBIDDEN, ...WRAPPED_BYPASSES]) {
   test(`forbidden: ${JSON.stringify(command)}`, () => {
-    const reason = forbiddenPush(command);
+    const reason = forbiddenPush(command, onFeature);
     assert.equal(typeof reason, "string");
     assert.ok(reason.includes(PARKED_HEADING));
     assert.match(reason, /feature branch/);
@@ -81,9 +117,49 @@ for (const command of FORBIDDEN) {
 
 for (const command of ALLOWED) {
   test(`allowed: ${JSON.stringify(command)}`, () => {
-    assert.equal(forbiddenPush(command), null);
+    assert.equal(forbiddenPush(command, onFeature), null);
   });
 }
+
+const BARE_PUSHES = ["git push", "git push origin", "git push -u origin", "git push origin HEAD", "sudo git push", "bash -c 'git push'", "git -C /repo push"];
+
+for (const command of BARE_PUSHES) {
+  test(`a bare push is refused on main and allowed on a feature branch: ${JSON.stringify(command)}`, () => {
+    assert.match(forbiddenPush(command, onMain), /no target branch while on main/);
+    assert.equal(forbiddenPush(command, onFeature), null);
+  });
+}
+
+test("a bare push is refused on master and development, and tags-only or explicit pushes are not", () => {
+  assert.match(forbiddenPush("git push", { currentBranch: () => "master" }), /master/);
+  assert.match(forbiddenPush("git push", { currentBranch: () => "development" }), /development/);
+  assert.equal(forbiddenPush("git push --tags origin", onMain), null);
+  assert.equal(forbiddenPush("git push origin feature-x", onMain), null);
+  assert.equal(forbiddenPush("git push origin HEAD:feature-x", onMain), null);
+  assert.equal(forbiddenPush("git push", { currentBranch: () => null }), null);
+});
+
+test("the branch is read from the directory a cd or git -C points at", () => {
+  const seen = [];
+  const currentBranch = (directory) => (seen.push(directory), "feature-x");
+  forbiddenPush("cd /a/b && git push", { cwd: "/start", currentBranch });
+  forbiddenPush("git -C /c/d push", { cwd: "/start", currentBranch });
+  forbiddenPush("git push", { cwd: "/start", currentBranch });
+  assert.deepEqual(seen, ["/a/b", "/c/d", "/start"]);
+});
+
+test("the default branch lookup reads the real checkout", () => {
+  const dir = mkdtempSync(join(tmpdir(), "engram-push-guard-repo-"));
+  try {
+    spawnSync("git", ["init", "-q", "-b", "main", dir]);
+    assert.match(forbiddenPush("git push", { cwd: dir }), /no target branch while on main/);
+    assert.match(forbiddenPush(`git -C ${dir} push`, { cwd: tmpdir() }), /while on main/);
+    spawnSync("git", ["-C", dir, "checkout", "-q", "-b", "feature-x"]);
+    assert.equal(forbiddenPush("git push", { cwd: dir }), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("a non-string command or an unterminated quote does not crash", () => {
   assert.equal(forbiddenPush(undefined), null);
