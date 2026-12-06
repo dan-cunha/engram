@@ -64,11 +64,16 @@ export function outwardActPattern(policy) {
   );
 }
 
+const NEGATION = "(?:don['’]?t|do\\s+not|never|no|not|without|skip|cancel|ignore|avoid|stop)";
+const MENTION_LEAD = "(?:what(?:['’]?s)?|how|why|when|where|which|does|did|is|was|are|explain|about|describe)";
+const LEAD_FILLER = "(?:(?:want|need|to|the|any|an?|this|that|use|using|turn|turning|on|enable|enabling|activate|activating|phrase|word|term|command|mode)\\s+)";
+const NOT_A_REQUEST = `(?<!\\b(?:${NEGATION}|${MENTION_LEAD})\\s+${LEAD_FILLER}{0,4})(?<![\"'“‘\`])`;
+
 export function armPatterns(policy) {
   const alternatives = policy.arm_phrases.map((word) => AUTOFIRE_DEFAULTS.arm_phrases.includes(word) ? escapeRegExp(word) : literalWithFlexibleSpaces(word));
   const phrase = alternatives.length ? `(?:${alternatives.join("|")})` : "(?!)";
   return {
-    arm: new RegExp(`(?<!\\w)${phrase}(?!\\w)`, "i"),
+    arm: new RegExp(`${NOT_A_REQUEST}(?<!\\w)${phrase}(?!\\w)`, "i"),
     off: new RegExp(
       `(?<!\\w)(?:(?:turn\\s+)?(?:off|disable|stop)\\s+${phrase}(?!\\w)|turn\\s+${phrase}\\s+off\\b|${phrase}[\\s:-]*(?:off|disable[ds]?)\\b|${phrase}[\\s:-]*stop\\s*[.!]*\\s*$)`,
       "i",

@@ -115,6 +115,16 @@ test("without arm_phrases in the config the default phrases still arm and disarm
   assert.equal(decideArm({ prompt: "autotorch stop!", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
 });
 
+test("a negated, questioned or quoted mention of an arm phrase does not arm; a plain request still does", () => {
+  const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: {} }).state.armed;
+  for (const prompt of ["don't auto torch this one", "no auto torch", "do not use auto-torch", "never autotorch", "stop auto torch", "what does auto torch do", "how does auto next work?", "explain auto torch", "tell me about auto torch", "what does \"auto torch\" mean", "don't want to turn on auto torch"]) {
+    assert.equal(armed(prompt), false, prompt);
+  }
+  for (const prompt of ["turn on auto torch", "don't forget to auto torch", "stop at the deploy step, auto torch", "don't auto torch this one, but auto torch the next"]) {
+    assert.equal(armed(prompt), true, prompt);
+  }
+});
+
 test("the auto next aliases arm, and their off forms disarm", () => {
   for (const phrase of ["auto next", "auto-next", "autonext"]) assert.equal(decideArm({ prompt: `please ${phrase}`, sessionId: "a", state: FRESH, cfg: {} }).state.armed, true, phrase);
   for (const prompt of ["auto next off", "turn off auto next", "auto-next off", "turn autonext off", "disable auto next"]) {
