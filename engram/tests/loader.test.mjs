@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, realpathSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
-import { tmpdir, homedir } from "node:os";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { recordNames } from "../lib/memory-index.mjs";
@@ -20,8 +20,8 @@ function scaffold() {
 }
 
 const OPEN_RULE = "open if its line is relevant";
-const globalHeading = (s) => `## global — ${s.globalStore}/<slug>.md; ${OPEN_RULE}`;
-const projectHeading = (s) => `## project — ${s.projectStore}/<slug>.md; ${OPEN_RULE}`;
+const globalHeading = (s) => `## global — ${s.globalStore}/<name>.md; ${OPEN_RULE}`;
+const projectHeading = (s) => `## project — ${s.projectStore}/<name>.md; ${OPEN_RULE}`;
 
 function record(storeDir, name, body, frontmatter = `name: ${name}\ntype: pref`) {
   mkdirSync(storeDir, { recursive: true });
@@ -120,15 +120,14 @@ test("a bad global store does not hide the project index, and the reverse", with
   assert.equal(run(s).hookSpecificOutput.additionalContext, `# engram\n\n${globalHeading(s)}\n- [tabs] Sam uses tabs.`);
 }));
 
-test("headings show the record folder with the home directory as ~", withScaffold((s) => {
-  const home = mkdtempSync(join(tmpdir(), "engram-home-"));
-  try {
-    record(join(home, "engram"), "tabs", "Sam uses tabs.");
-    const out = execFileSync("node", [LOADER], {
-      input: JSON.stringify({ hook_event_name: "SessionStart", cwd: s.proj }),
-      env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: home, ENGRAM_ROOT: "" },
-      encoding: "utf8",
-    });
-    assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /^# engram\n\n## global — ~\/engram\/<slug>\.md; open if its line is relevant\n/);
-  } finally { rmSync(home, { recursive: true, force: true }); }
+test("headings print an absolute folder when CLAUDE_CONFIG_DIR is relative", withScaffold((s) => {
+  record(s.globalStore, "tabs", "Sam uses tabs.");
+  const out = execFileSync("node", [LOADER], {
+    input: JSON.stringify({ hook_event_name: "SessionStart", cwd: s.proj }),
+    cwd: s.base,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: "config", ENGRAM_ROOT: "" },
+    encoding: "utf8",
+  });
+  const folder = join(realpathSync(s.base), "config", "engram");
+  assert.equal(JSON.parse(out).hookSpecificOutput.additionalContext, `# engram\n\n## global — ${folder}/<name>.md; ${OPEN_RULE}\n- [tabs] Sam uses tabs.`);
 }));
