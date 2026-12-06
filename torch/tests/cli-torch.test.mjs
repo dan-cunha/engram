@@ -83,6 +83,39 @@ test("torch --draft carries prior traps forward incremented, immune to skill bod
   rmSync(e.base, { recursive: true, force: true });
 });
 
+test("torch --draft recovers counts from a torch delivered by the SessionStart hook after /clear", () => {
+  const e = env();
+  const ts = new Date().toISOString();
+  const engramIndex = "# engram\n- [some-memory] a memory line\n- [glob·7] a memory quoting a trap-shaped line\n";
+  const torch = "Torch carried from the previous session (via /torch then /clear). Its `## Next` runs on the first turn:\n# ship\n\n## Next\ngo\n## Beliefs\n- [arena·1] the arena is unbound\n## Traps\n- [glob·2] a bare dir arg mis-parses\n";
+  seedTranscript(e, "99999999-1111-2222-3333-444444444444", [
+    { type: "attachment", cwd: e.proj, timestamp: ts, attachment: { type: "hook_additional_context", content: [engramIndex, torch] } },
+    { type: "attachment", cwd: e.proj, timestamp: ts, attachment: { type: "hook_success", hookEvent: "SessionStart", stdout: JSON.stringify({ hookSpecificOutput: { additionalContext: "## Traps\n- [echo·8] the same torch as raw hook stdout" } }) } },
+    { type: "user", cwd: e.proj, timestamp: ts, message: { role: "user", content: ["- [raw·4] a raw string in a user array"] } },
+    { type: "user", cwd: e.proj, timestamp: ts, message: { role: "user", content: "go" } },
+  ]);
+  const r = draft(e, []);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^- \[glob·3\] a bare dir arg mis-parses$/m, r.out);
+  assert.match(r.out, /^- \[arena·2\] the arena is unbound$/m);
+  assert.doesNotMatch(r.out, /echo|raw·|glob·8/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+test("torch --draft prefers a torch loaded later in the session over the one the hook delivered", () => {
+  const e = env();
+  const ts = new Date().toISOString();
+  const hooked = "Torch carried from the previous session (via /torch then /clear). Its `## Next` runs on the first turn:\n## Traps\n- [glob·2] from the hook torch\n";
+  seedTranscript(e, "88888888-1111-2222-3333-444444444444", [
+    { type: "attachment", cwd: e.proj, timestamp: ts, attachment: { type: "hook_additional_context", content: [hooked] } },
+    { type: "user", cwd: e.proj, timestamp: ts, message: { role: "user", content: [{ type: "tool_result", content: "## Traps\n- [arena·4] from the resumed torch\n" }] } },
+  ]);
+  const r = draft(e, []);
+  assert.match(r.out, /^- \[arena·5\] from the resumed torch$/m, r.out);
+  assert.doesNotMatch(r.out, /glob/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
 test("torch --draft carries ## Beliefs at N+1 and keeps them out of the traps", () => {
   const e = env();
   const ts = new Date().toISOString();
