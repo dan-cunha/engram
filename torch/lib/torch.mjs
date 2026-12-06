@@ -153,13 +153,24 @@ const TRAP_LINE = /^\s*(?:[-*]\s+)?\[([A-Za-z0-9][\w-]{0,39})·(\d+)\]\s+(\S.*?)
 // A skill body arrives as an ordinary user text record, so an injected SKILL.md would otherwise read as a pasted torch.
 const SKILL_INJECT = /^\s*(?:<command-message>|<command-name>|Base directory for this skill:)|\nBase directory for this skill:/;
 
+const HOOK_TORCH_HEADER = /^Torch carried from the previous session\b.*\n/m;
+
+function hookTorchBodies(content) {
+  const blobs = typeof content === "string" ? [content] : Array.isArray(content) ? content.map((b) => (typeof b === "string" ? b : b?.text)) : [];
+  const bodies = [];
+  for (const blob of blobs) {
+    const header = typeof blob === "string" && HOOK_TORCH_HEADER.exec(blob);
+    if (header) bodies.push(blob.slice(header.index + header[0].length));
+  }
+  return bodies;
+}
+
 function textBlobs(content, tools) {
   if (typeof content === "string") return [content];
   if (!Array.isArray(content)) return [];
   const out = [];
   for (const b of content) {
-    if (typeof b === "string") out.push(b);
-    else if (b?.type === "text" && typeof b.text === "string") out.push(b.text);
+    if (b?.type === "text" && typeof b.text === "string") out.push(b.text);
     else if (tools && b?.type === "tool_result") out.push(...textBlobs(b.content, tools));
   }
   return out;
@@ -182,13 +193,14 @@ export function inheritedCounted(session, kind, cap = 3500) {
   let lines;
   try { lines = readFileSync(session.main, "utf8").split("\n"); } catch { return null; }
   const records = [];
+  const hookTorches = [];
   for (const line of lines) {
     if (!line.trim()) continue;
     let d; try { d = JSON.parse(line); } catch { continue; }
     // User records only: the assistant's own emitted torch would double-increment every count.
     if (d.type === "user") records.push(d.message?.content);
     // After pend → /clear the torch arrives as SessionStart additionalContext, never as a user record.
-    else if (d.type === "attachment" && d.attachment?.type === "hook_additional_context") records.push(d.attachment.content);
+    else if (d.type === "attachment" && d.attachment?.type === "hook_additional_context") hookTorches.push(...hookTorchBodies(d.attachment.content));
   }
   // A pasted torch beats any tool output, so a doc that merely quotes trap lines can never outrank one.
   for (const tools of [false, true]) {
@@ -200,6 +212,11 @@ export function inheritedCounted(session, kind, cap = 3500) {
         if (lines.length) return lines;
       }
     }
+  }
+  // Last resort: a torch pasted or loaded later in the session is newer than the one the hook delivered at start.
+  for (const blob of hookTorches) {
+    const lines = countedLinesIn(blob)[kind];
+    if (lines.length) return lines;
   }
   return null;
 }
