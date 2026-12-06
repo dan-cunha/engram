@@ -1,7 +1,7 @@
 // chain-stop hook: decisions against fake transcripts. Run: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -41,6 +41,19 @@ test("sidechain, synthetic, and zero-usage records are skipped", () => {
 test("no usable record reads as null", () => {
   assert.equal(lastContextTokens(assistant(usage(0, 0, 0))), null);
   assert.equal(lastContextTokens("not json\n{}"), null);
+});
+
+test("a transcript too big to read whole is read by its tail", () => {
+  const dir = mkdtempSync(join(tmpdir(), "engram-chain-stop-huge-"));
+  const transcript = join(dir, "t.jsonl");
+  const hugeBytes = 600 * 1024 * 1024;
+  const fd = openSync(transcript, "w");
+  ftruncateSync(fd, hugeBytes);
+  writeSync(fd, "\n" + assistant(usage(1000, 50_000, 0)) + "\n", hugeBytes - 300);
+  closeSync(fd);
+  const verdict = decide({ runDir: dir, generation: "1", cut: 30_000, input: { transcript_path: transcript, session_id: "s" } });
+  assert.equal(verdict.decision, "block");
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("below the cut allows the stop", () => {

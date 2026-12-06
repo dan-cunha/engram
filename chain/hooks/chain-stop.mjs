@@ -3,7 +3,7 @@
 // argv: <runDir> <generation> <cut-tokens>. Any failure allows the stop.
 import { readFileSync, existsSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { lastContextTokens } from "../lib/context-tokens.mjs";
+import { lastContextTokensOfFile } from "../lib/context-tokens.mjs";
 import { torchPath } from "../lib/run-layout.mjs";
 
 const k = (n) => `${Math.round(n / 1000)}k`;
@@ -11,7 +11,7 @@ const k = (n) => `${Math.round(n / 1000)}k`;
 export function decide({ runDir, generation, cut, input }) {
   const torch = torchPath(runDir, generation);
   if (!(cut > 0) || existsSync(torch)) return null;
-  const tokens = lastContextTokens(readFileSync(input.transcript_path, "utf8"));
+  const tokens = lastContextTokensOfFile(input.transcript_path);
   if (tokens === null || tokens < cut) return null;
   return {
     decision: "block",

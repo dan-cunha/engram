@@ -1,26 +1,37 @@
 // hooks/context-size.mjs: silent under the cut, one pause line at or over it, at most once per user prompt.
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, symlinkSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, symlinkSync, rmSync, existsSync, openSync, writeSync, closeSync, ftruncateSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { lastContextTokens, contextLine } from "../hooks/context-size.mjs";
-import { tailOfFile, TAIL_BYTES } from "../lib/transcript-tail.mjs";
+import { tailOfFile, scanTail, TAIL_BYTES } from "../lib/transcript-tail.mjs";
 
 const HOOK = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "hooks", "context-size.mjs");
 
 const turn = (u, extra = {}) => JSON.stringify({ type: "assistant", message: { usage: u }, ...extra });
 
+const tempDirs = [];
+after(() => {
+  for (const d of tempDirs) rmSync(d, { recursive: true, force: true });
+});
+
+function tempDir(prefix) {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(d);
+  return d;
+}
+
 function transcript(lines) {
-  const d = mkdtempSync(join(tmpdir(), "torch-ctx-"));
+  const d = tempDir("torch-ctx-");
   const p = join(d, "t.jsonl");
   writeFileSync(p, lines.join("\n") + "\n");
   return p;
 }
 
-const STATE = mkdtempSync(join(tmpdir(), "torch-ctx-state-"));
+const STATE = tempDir("torch-ctx-state-");
 
 function hookEnv(overrides = {}) {
   const env = { ...process.env };
@@ -120,7 +131,7 @@ test("defaults to a 150k cut when no pause-token variable is set", () => {
 
 test("TORCH_PAUSE_TOKENS and TORCH_STATE_DIR take precedence over the LANE_ names", () => {
   const p = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 70000 })]);
-  const laneState = mkdtempSync(join(tmpdir(), "torch-ctx-lane-state-"));
+  const laneState = tempDir("torch-ctx-lane-state-");
   const env = hookEnv({ TORCH_PAUSE_TOKENS: "60000", TORCH_STATE_DIR: STATE, LANE_PAUSE_TOKENS: "900000", LANE_STATE_DIR: laneState });
   const input = JSON.stringify({ transcript_path: p, session_id: "s-prec", hook_event_name: "UserPromptSubmit" });
   const out = JSON.parse(execFileSync("node", [HOOK], { input, encoding: "utf8", env }));
@@ -137,7 +148,7 @@ test("an invalid TORCH_PAUSE_TOKENS falls through to a valid LANE_PAUSE_TOKENS",
 });
 
 test("runs main when invoked through a symlink to the hook", () => {
-  const linkDir = mkdtempSync(join(tmpdir(), "torch-ctx-link-"));
+  const linkDir = tempDir("torch-ctx-link-");
   const p = transcript([turn({ input_tokens: 5, cache_read_input_tokens: 131995 })]);
   try {
     const link = join(linkDir, "context-size.mjs");
@@ -150,7 +161,6 @@ test("runs main when invoked through a symlink to the hook", () => {
     assert.match(out.hookSpecificOutput.additionalContext, /pause cut 110k/);
   } finally {
     rmSync(linkDir, { recursive: true, force: true });
-    rmSync(dirname(p), { recursive: true, force: true });
   }
 });
 
@@ -179,7 +189,29 @@ test("a window that starts exactly on a line boundary keeps the whole first line
   assert.equal(tailOfFile(p, lines[1].length + 1), lines[1] + "\n");
 });
 
-test("a usage record that fits only in the cut line is not found", () => {
+test("a usage record farther back than the tail window is still found by the hook", () => {
+  const p = transcript([turn({ input_tokens: 777 }), filler(TAIL_BYTES + TAIL_BYTES / 4)]);
+  assert.equal(lastContextTokens(tailOfFile(p)), null);
+  assert.match(run(p, 500), /context 1k ≥ pause cut 1k/);
+});
+
+test("scanTail widens past a usage record that fits only in the cut line", () => {
   const p = transcript([turn({ input_tokens: 999 }), filler(200)]);
-  assert.equal(lastContextTokens(tailOfFile(p, 150)), null);
+  assert.equal(tailOfFile(p, 150), "");
+  assert.equal(scanTail(p, lastContextTokens, 150), 999);
+});
+
+test("scanTail returns null once the whole file holds no usage record", () => {
+  const p = transcript([filler(200), filler(300)]);
+  assert.equal(scanTail(p, lastContextTokens, 100), null);
+});
+
+test("the hook reads only a bounded tail of a transcript too big to read whole", () => {
+  const p = join(tempDir("torch-ctx-huge-"), "t.jsonl");
+  const fd = openSync(p, "w");
+  const hugeBytes = 600 * 1024 * 1024;
+  ftruncateSync(fd, hugeBytes);
+  writeSync(fd, "\n" + turn({ input_tokens: 777 }) + "\n", hugeBytes - 200);
+  closeSync(fd);
+  assert.match(run(p, 500), /context 1k ≥ pause cut 1k/);
 });
