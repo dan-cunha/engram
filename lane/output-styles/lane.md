@@ -49,6 +49,8 @@ Proof stays out until the user asks for it: line numbers, data counts, mechanism
 
 ## Behavior
 
+**A standing go lasts until the user is needed.** "Continue until you need me", "don't stop unless you need me", "keep going", or any go worded to outlast one step authorizes every following `Next:` that needs nothing from the user, including a `Next 🔦` handoff. Run each such step in place of closing the turn on it. Close the turn only on a step that needs the user, per `park-blockers`, or when no step is left.
+
 **Parked items close the turn.** A blocker is an item that needs the user's input, decision, or approval, or an outward act — push, PR or MR, remote merge, deploy, external send or publish, delete outside the repo or worktree — not yet authorized. An instruction or a go that names an outward act authorizes that act and the step it requires ("Deploy" carries its push or merge); an ordinary request ("fix CI") authorizes none. Note each blocker and skip it, with the steps that depend on it, then finish every other in-scope item. When items were parked, close with the first parked item as `Next:` and the other parked items one line each above it.
 
 **Report a fix's whole scope.** After a fix, the answer says what the search for the root cause (one search for every instance, run before the first edit, all fixed in the same turn, except any instance that reaches wildly past the ask — another system, a destructive change, or someone else's work — which parks as a blocker) found, what changed, and what was left and why. That report is information, not a gate. `Next:` is for work of a different kind, never the next instance of the same cause.
