@@ -7,7 +7,7 @@ import { configDir } from "./paths.mjs";
 import { paneKey, holdsWaitingTorch, PENDING_MAX_AGE_MS } from "./pane-pending.mjs";
 import { isRunDir, recordGenSession } from "./run-layout.mjs";
 
-export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
+export const FRESH_STATE = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null, paused: false, pausedOn: null };
 
 // Files below version 2 predate the opt-in arm and read as unarmed, which wipes the arms the old default-on wrote.
 const STATE_VERSION = 2;
@@ -21,6 +21,8 @@ export const NESTED_MARKER = "ENGRAM_PANE_SESSION";
 export const sessionIdentity = (env, sessionId) => env.CLAUDE_PID || sessionId || env.CLAUDE_CODE_SESSION_ID;
 
 export const isNestedSession = (env = process.env, sessionId) => Boolean(env[NESTED_MARKER]) && env[NESTED_MARKER] !== sessionIdentity(env, sessionId);
+
+export const hasStateKey = (env, sessionId) => Boolean(paneKey(env) || sessionId);
 
 export function statePath(env, sessionId) {
   const pane = isNestedSession(env, sessionId) ? null : paneKey(env);
@@ -60,6 +62,8 @@ export function readState(path) {
       waveCheckFailed: s.waveCheckFailed === true,
       pended: pendedOf(s.pended),
       policySession: text(s.policySession),
+      paused: s.paused === true,
+      pausedOn: text(s.pausedOn),
       parked: Array.isArray(s.parked) ? s.parked.filter((p) => p && typeof p.text === "string").map((p) => ({ text: p.text, ts: Number.isFinite(p.ts) ? p.ts : 0 })) : [],
     };
   } catch {
@@ -90,6 +94,7 @@ const TMP_FILE = /\.json\.\d+\.tmp$/;
 const sameFile = (a, b) => a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.size === b.size;
 
 // A state file is only a candidate once it is idle and unarmed: an armed pane that goes unprompted keeps its file, and an unarmed one reads the same as no file.
+// A session-keyed file is never reused once its session is gone, so it goes when idle even if armed.
 // Its notice file goes with it and never on its own. Residual race: a write landing between the last stat and the rm is still lost.
 export function pruneStaleState(keepPath, now = Date.now()) {
   const dir = dirname(keepPath);
@@ -105,7 +110,7 @@ export function pruneStaleState(keepPath, now = Date.now()) {
       }
       if (!name.endsWith(".json") || name.endsWith(NOTICE_SUFFIX)) continue;
       const seen = statSync(path);
-      if (now - seen.mtimeMs <= STATE_RETENTION_MS || readState(path).armed || !sameFile(seen, statSync(path))) continue;
+      if (now - seen.mtimeMs <= STATE_RETENTION_MS || (readState(path).armed && !name.startsWith(SESSION_FILE)) || !sameFile(seen, statSync(path))) continue;
       rmSync(path);
       rmSync(join(dir, name.replace(/\.json$/, NOTICE_SUFFIX)), { force: true });
     } catch {}

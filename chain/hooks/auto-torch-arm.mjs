@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// UserPromptSubmit hook: Next auto-fire is off until a prompt commands "auto torch" (or "auto next") on its own first or last line; it stays armed until a prompt says "auto torch off" or the stretch ends.
+// UserPromptSubmit hook: Next auto-fire is off until a prompt commands "auto torch" (or "auto next") on its own first or last line, or a prompt states a standing go ("continue until you need me") anywhere outside a question, negation, quote or code; it stays armed until a prompt says "auto torch off" or the stretch ends.
 // A background task's <task-notification> block is not human: a submission of nothing else changes only the turn's origin.
 // Every other human prompt, including the `go` typed after a handoff's /clear, keeps the arm. Any failure leaves the prompt alone.
 import { readFileSync } from "node:fs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { paneKey, PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
-import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession } from "../lib/autotorch-state.mjs";
+import { PENDING_MAX_AGE_MS } from "../lib/pane-pending.mjs";
+import { statePath, readState, writeState, pruneStaleState, stateMatchesFile, isNestedSession, hasStateKey } from "../lib/autotorch-state.mjs";
 import { endRunSilently, autofireConfig } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf, armPatterns } from "./autofire-patterns.mjs";
@@ -46,7 +46,7 @@ function main() {
   try {
     const input = JSON.parse(readFileSync(0, "utf8"));
     const env = process.env;
-    if (env.ENGRAM_CHAIN_RUN || isNestedSession(env, input.session_id) || !paneKey(env)) return;
+    if (env.ENGRAM_CHAIN_RUN || isNestedSession(env, input.session_id) || !hasStateKey(env, input.session_id)) return;
     const cfg = autofireConfig(input.cwd || process.cwd());
     if (autofireDisabled(env, cfg)) return;
     const path = statePath(env, input.session_id);

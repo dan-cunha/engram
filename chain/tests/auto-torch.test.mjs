@@ -344,12 +344,64 @@ test("default is unarmed in a pane: with no pane state nothing fires, and a miss
   assert.equal(readState(join(s.base, "session-missing.json")).armed, false);
 });
 
-test("a session with no pane id stays unarmed: nothing fires and the arm hook leaves it alone", () => {
+test("a session with no pane id arms into its session-keyed state, a new session starts unarmed, and an inline Next fires", () => {
   const s = scaffold();
   const noPane = { WAVETERM_BLOCKID: undefined };
-  assert.equal(node(STOP_HOOK, s, { session_id: "s1", last_assistant_message: "Done.\n\nNext: run the unit tests.", transcript_path: s.t }, noPane), null);
-  assert.equal(prompt(s, "auto torch", "s1", noPane), null);
-  assert.equal(prompt(s, "auto torch off", "s1", noPane), null);
+  const inlineNext = "Done.\n\nNext: run the unit tests.";
+  const stopS1 = () => node(STOP_HOOK, s, { session_id: "s1", last_assistant_message: inlineNext, transcript_path: s.t }, noPane);
+  const sessionFiles = () => readdirSync(join(s.cfg, "engram-autofire")).filter((f) => f.startsWith("session-"));
+  assert.equal(stopS1(), null);
+  assert.equal(prompt(s, "auto torch", "s1", noPane).systemMessage, "auto-torch armed");
+  const [file] = sessionFiles();
+  assert.equal(readState(join(s.cfg, "engram-autofire", file)).armed, true);
+  assert.equal(stopS1().decision, "block");
+  const resumed = node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "resume", session_id: "s1" }, noPane);
+  assert.equal(resumed, null);
+  assert.equal(readState(join(s.cfg, "engram-autofire", file)).armed, true);
+  assert.equal(node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "startup", session_id: "s2" }, noPane), null);
+  assert.equal(sessionFiles().length, 1);
+  assert.equal(node(STOP_HOOK, s, { session_id: "s2", last_assistant_message: inlineNext, transcript_path: s.t }, noPane), null);
+  assert.equal(prompt(s, "auto torch off", "s1", noPane).systemMessage, "auto-torch off");
+  assert.equal(readState(join(s.cfg, "engram-autofire", file)).armed, false);
+});
+
+test("an armed no-pane session's /clear into a new session id leaves the new session unarmed, and a torch Next without a Wave pane is skipped without disarming", () => {
+  const s = scaffold();
+  const noPane = { WAVETERM_BLOCKID: undefined };
+  const stateDir = join(s.cfg, "engram-autofire");
+  const armedFiles = () => readdirSync(stateDir).filter((f) => readState(join(stateDir, f)).armed);
+  prompt(s, "auto torch", "s1", noPane);
+  const skipped = node(STOP_HOOK, s, { session_id: "s1", last_assistant_message: `Done.\n\n${NEXT}`, transcript_path: s.t }, noPane);
+  assert.equal(skipped.decision, undefined);
+  assert.equal(armedFiles().length, 1);
+  node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "clear", session_id: "s2" }, noPane);
+  assert.equal(armedFiles().length, 1);
+  assert.equal(node(STOP_HOOK, s, { session_id: "s2", last_assistant_message: "Done.\n\nNext: run the unit tests.", transcript_path: s.t }, noPane), null);
+  assert.equal(prompt(s, "auto torch off", "s2", noPane), null);
+  assert.equal(armedFiles().length, 1);
+});
+
+test("a no-pane startup writes no state file for a session that never armed, and with no pane and no session id the hooks do nothing", () => {
+  const s = scaffold();
+  const noPane = { WAVETERM_BLOCKID: undefined };
+  for (const source of ["startup", "clear", "resume"]) node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source, session_id: "headless" }, noPane);
+  node(AUTOTORCH_SESSION, s, { hook_event_name: "SessionStart", source: "startup" }, noPane);
+  assert.equal(node(ARM_HOOK, s, { prompt: "auto torch" }, noPane), null);
+  assert.equal(existsSync(join(s.cfg, "engram-autofire")), false);
+});
+
+test("pruneStaleState removes an old armed session-keyed file but keeps an old armed pane file", () => {
+  const s = scaffold();
+  const dir = join(s.cfg, "engram-autofire");
+  const now = Date.now();
+  const old = new Date(now - STATE_RETENTION_MS - 60_000);
+  const armed = { ...readState(join(dir, "none")), armed: true };
+  for (const name of ["current.json", "session-0123456789abcdef.json", "0123456789abcdef.json"]) {
+    writeState(join(dir, name), armed);
+    utimesSync(join(dir, name), old, old);
+  }
+  pruneStaleState(join(dir, "current.json"), now);
+  assert.deepEqual(readdirSync(dir).sort(), ["0123456789abcdef.json", "current.json"]);
 });
 
 test("a nested claude -p (marker inherited) never fires, resets or pends into the parent pane's state", () => {
@@ -645,7 +697,7 @@ test("/clear typed while a handoff is pending does not disarm", () => {
   assert.equal(paneState(s).armed, true);
 });
 
-test("the chain count carries across handoffs, so max_chain caps the whole armed run, disarms and notifies once; a re-arm starts a fresh chain", () => {
+test("the chain count carries across handoffs, so max_chain caps the whole armed run, pauses and notifies once; the next turn starts a fresh chain", () => {
   const s = scaffold({ autofire: { max_chain: 3 } });
   prompt(s, "auto torch");
   oneHandoff(s, "s1", "s2");
@@ -653,15 +705,13 @@ test("the chain count carries across handoffs, so max_chain caps the whole armed
   assert.match(stop(s, "Next: step a", "s2").reason, /inline/);
   assert.equal(paneState(s).count, 2);
   assert.match(stop(s, "Next: step b", "s2", { stop_hook_active: true }).reason, /inline/);
-  assert.deepEqual(stop(s, "Next: step c", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch off after 2 generations: max_chain (3) reached" });
-  assert.equal(paneState(s).armed, false);
+  assert.deepEqual(stop(s, "Next: step c", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 2 generations: max_chain (3) reached" });
+  assert.equal(paneState(s).armed, true);
   assert.equal(paneState(s).run, null);
   const lines = notices(s);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /auto-torch off after 2 generations: max_chain \(3\) reached/);
+  assert.match(lines[0], /auto-torch paused after 2 generations: max_chain \(3\) reached/);
   assert.equal(JSON.parse(readFileSync(join(runDirOf(s), "ENDED"), "utf8")).reason, "cap");
-  assert.equal(stop(s, "Next: step d", "s2"), null);
-  prompt(s, "auto torch", "s2");
   assert.match(stop(s, "Next: step d", "s2").reason, /inline/);
   assert.deepEqual([paneState(s).armed, paneState(s).count], [true, 1]);
   assert.equal(notices(s).length, 1);
@@ -688,30 +738,28 @@ test("parked Nexts: parked in the generation, recorded in the run, and the repea
   prompt(s, "go", "s2");
   assert.match(stop(s, "Next: push main to GitLab.", "s2").reason, /do NOT run it/);
   assert.equal(paneState(s).parked.length, 1);
-  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch off after 2 generations: waiting on you: push main to GitLab." });
+  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 2 generations: waiting on you: push main to GitLab." });
   const run = runDirOf(s);
   const parked = readFileSync(join(run, "parked.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(parked.map((p) => [p.gen, p.text]), [[2, "Next: push main to GitLab."]]);
   assert.equal(notices(s).length, 1);
-  assert.match(notices(s)[0], /off after 2 generations: waiting on you: push main to GitLab\./);
+  assert.match(notices(s)[0], /paused after 2 generations: waiting on you: push main to GitLab\./);
   assert.equal(JSON.parse(readFileSync(join(run, "ENDED"), "utf8")).reason, "parked");
-  assert.deepEqual([paneState(s).armed, paneState(s).run, paneState(s).gen, paneState(s).parked], [false, null, 1, []]);
+  assert.deepEqual([paneState(s).armed, paneState(s).run, paneState(s).gen, paneState(s).parked], [true, null, 1, []]);
 });
 
-test("after a park ends the run the pane is disarmed: the user's answer fires nothing until the user arms it again, which opens a fresh run dir", () => {
+test("after a park ends the run the pane stays armed: the user's answer fires the next Next, which opens a fresh run dir", () => {
   const s = scaffold();
   prompt(s, "auto torch");
   oneHandoff(s, "s1", "s2");
   prompt(s, "go", "s2");
   const firstRun = runDirOf(s);
   assert.match(stop(s, "Next: push main to GitLab.", "s2").reason, /do NOT run it/);
-  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch off after 2 generations: waiting on you: push main to GitLab." });
+  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 2 generations: waiting on you: push main to GitLab." });
   assert.equal(JSON.parse(readFileSync(join(firstRun, "ENDED"), "utf8")).reason, "parked");
 
   assert.equal(prompt(s, "yes, go ahead and push it myself", "s2"), null);
-  assert.equal(paneState(s).armed, false);
-  assert.equal(stop(s, `Pushed.\n\n${NEXT}`, "s2"), null);
-  assert.equal(prompt(s, "auto torch", "s2").systemMessage, "auto-torch armed");
+  assert.equal(paneState(s).armed, true);
   assert.match(stop(s, `Pushed.\n\n${NEXT}`, "s2").reason, /torch:torch/);
   assert.equal(paneState(s).armed, true);
 
@@ -724,37 +772,37 @@ test("after a park ends the run the pane is disarmed: the user's answer fires no
   assert.equal(notices(s).length, 1);
 });
 
-test("an inline-only stretch with no run dir ends on a stop with no Next: disarms with one notice", () => {
+test("an inline-only stretch with no run dir that ends on a stop with no Next pauses without a notice", () => {
   const s = scaffold();
   prompt(s, "auto torch");
   assert.match(stop(s, "Next: run the unit tests.").reason, /inline/);
-  assert.deepEqual(stop(s, "All green.", "s1", { stop_hook_active: true }), { systemMessage: "auto-torch off after 1 generation: no further Next" });
-  assert.equal(paneState(s).armed, false);
-  assert.equal(notices(s).length, 1);
-  assert.match(notices(s)[0], /auto-torch off after 1 generation: no further Next/);
+  assert.equal(stop(s, "All green.", "s1", { stop_hook_active: true }), null);
+  assert.deepEqual([paneState(s).armed, paneState(s).paused], [true, true]);
+  assert.equal(notices(s).length, 0);
   assert.equal(existsSync(join(s.cfg, "chain")), false);
-  assert.equal(stop(s, "Next: run the unit tests again.", "s1"), null);
-  assert.equal(notices(s).length, 1);
+  prompt(s, "go on", "s1");
+  assert.match(stop(s, "Next: run the unit tests again.", "s1").reason, /inline/);
+  assert.equal(notices(s).length, 0);
 });
 
-test("an inline-only stretch that parks a Next needing Sam ends and disarms with one notice", () => {
+test("an inline-only stretch that parks a Next needing Sam ends and pauses with one notice", () => {
   const s = scaffold();
   prompt(s, "auto torch");
   assert.match(stop(s, "Next: push main to GitLab.").reason, /do NOT run it/);
-  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s1", { stop_hook_active: true }), { systemMessage: "auto-torch off after 1 generation: waiting on you: push main to GitLab." });
-  assert.equal(paneState(s).armed, false);
+  assert.deepEqual(stop(s, "Parked above.\nNext: push main to GitLab.", "s1", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 1 generation: waiting on you: push main to GitLab." });
+  assert.equal(paneState(s).armed, true);
   assert.equal(notices(s).length, 1);
-  assert.match(notices(s)[0], /auto-torch off after 1 generation: waiting on you: push main to GitLab\./);
+  assert.match(notices(s)[0], /auto-torch paused after 1 generation: waiting on you: push main to GitLab\./);
 });
 
-test("an inline-only stretch that hits max_chain ends and disarms with one notice", () => {
+test("an inline-only stretch that hits max_chain ends and pauses with one notice", () => {
   const s = scaffold({ autofire: { max_chain: 1 } });
   prompt(s, "auto torch");
   assert.match(stop(s, "Next: step a").reason, /inline/);
-  assert.deepEqual(stop(s, "Next: step b", "s1", { stop_hook_active: true }), { systemMessage: "auto-torch off after 1 generation: max_chain (1) reached" });
-  assert.equal(paneState(s).armed, false);
+  assert.deepEqual(stop(s, "Next: step b", "s1", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 1 generation: max_chain (1) reached" });
+  assert.equal(paneState(s).armed, true);
   assert.equal(notices(s).length, 1);
-  assert.match(notices(s)[0], /auto-torch off after 1 generation: max_chain \(1\) reached/);
+  assert.match(notices(s)[0], /auto-torch paused after 1 generation: max_chain \(1\) reached/);
 });
 
 test("an empty stop after a parked step ends the armed run on parked steps", () => {
@@ -763,7 +811,7 @@ test("an empty stop after a parked step ends the armed run on parked steps", () 
   oneHandoff(s, "s1", "s2");
   prompt(s, "go", "s2");
   stop(s, "Next: merge the MR.", "s2");
-  assert.deepEqual(stop(s, "", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch off after 2 generations: waiting on you: merge the MR." });
+  assert.deepEqual(stop(s, "", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 2 generations: waiting on you: merge the MR." });
   assert.match(notices(s)[0], /waiting on you: merge the MR\./);
 });
 
@@ -809,7 +857,7 @@ test("dashboard read: runSummary, generationSummaries, listRuns, and state follo
     assert.deepEqual(gens[1].messages.map((m) => [m.text, m.state]), [["keep going", "delivered"]]);
     assert.equal(generationState(summary.dir, 2, { latest: 2, childAlive: true }), "running");
 
-    assert.deepEqual(stop(s, "Next: push main.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch off after 2 generations: waiting on you: push main." });
+    assert.deepEqual(stop(s, "Next: push main.", "s2", { stop_hook_active: true }), { systemMessage: "auto-torch paused after 2 generations: waiting on you: push main." });
     assert.equal(runSummary(summary.dir).state, "ended");
     assert.deepEqual(runSummary(summary.dir).parked.map((p) => [p.gen, p.text]), [[2, "Next: push main."]]);
     assert.equal(runSummary(summary.dir).waiting, true);
@@ -874,13 +922,13 @@ test("endArmedRun names a held torch in the notice only when no run dir recorded
   const held = "Next 🔦 (migrate): run the tests.";
   const seen = [];
   endArmedRun({ state, reason: "cap", max: 3, held, notifier: (m) => seen.push(m) });
-  assert.equal(seen[0], `auto-torch off after 2 generations: max_chain (3) reached; held: "${held}"`);
+  assert.equal(seen[0], `auto-torch paused after 2 generations: max_chain (3) reached; held: "${held}"`);
   const runDir = mkdtempSync(join(tmpdir(), "engram-end-run-"));
   writeFileSync(join(runDir, "run.json"), "{}");
   endArmedRun({ state: { ...state, run: runDir }, reason: "cap", max: 3, held, notifier: (m) => seen.push(m) });
-  assert.equal(seen[1], "auto-torch off after 2 generations: max_chain (3) reached");
+  assert.equal(seen[1], "auto-torch paused after 2 generations: max_chain (3) reached");
   endArmedRun({ state, reason: "cap", max: 3, notifier: (m) => seen.push(m) });
-  assert.equal(seen[2], "auto-torch off after 2 generations: max_chain (3) reached");
+  assert.equal(seen[2], "auto-torch paused after 2 generations: max_chain (3) reached");
 });
 
 test("a held torch cut by the cap is parked with cutByCap, and earlier parked steps stay plain", () => {
@@ -902,10 +950,10 @@ test("a second endArmedRun on an ended run appends no parked entries and stays s
   writeFileSync(join(runDir, "run.json"), "{}");
   const state = { gen: 2, run: runDir, parked: [{ text: "Next: open an MR.", ts: 1 }] };
   const seen = [];
-  assert.equal(endArmedRun({ state, reason: "parked", max: 3, notifier: (m) => seen.push(m) }), "auto-torch off after 2 generations: waiting on you: open an MR.");
+  assert.equal(endArmedRun({ state, reason: "parked", max: 3, notifier: (m) => seen.push(m) }), "auto-torch paused after 2 generations: waiting on you: open an MR.");
   assert.equal(endArmedRun({ state, reason: "parked", max: 3, notifier: (m) => seen.push(m) }), null);
   assert.equal(readParked(runDir).length, 1);
-  assert.deepEqual(seen, ["auto-torch off after 2 generations: waiting on you: open an MR."]);
+  assert.deepEqual(seen, ["auto-torch paused after 2 generations: waiting on you: open an MR."]);
 });
 
 test("endRunSilently on an ended run appends no parked entries, even when ENDED is empty", () => {
@@ -1207,7 +1255,7 @@ test("the armed text names the user, holds the park policy once and does not lea
   assert.match(text, /^Next auto-fire is armed in this pane\. When your final message ends in a `Next:` line/);
   assert.match(text, /without waiting for Sam's go, inline for a plain `Next:` and through `torch:torch` for a `Next 🔦` line\./);
   assert.equal(text.split("If this Next needs Sam (").length, 2);
-  assert.match(text, /The arm carries across its own handoffs and ends with the run or when Sam says "auto torch off"\.$/);
+  assert.match(text, /The arm carries across its own handoffs and is disarmed only when Sam says "auto torch off" or a fresh session starts; a parked, finished or capped stretch only pauses it, and only a human turn resumes it\.$/);
 });
 
 test("the arming prompt gives the model the armed text with the configured name; an off or unarmed prompt gives it nothing", () => {

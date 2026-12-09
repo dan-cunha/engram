@@ -1,5 +1,6 @@
-// The regex structure behind the auto-fire hooks. Word lists and the user's name come from the autofire config and are escaped, so a configured value is always matched literally.
+// The regex structure behind the auto-fire hooks, including the arm test: a bare command line or a standing-go phrase stated anywhere. Word lists and the user's name come from the autofire config and are escaped, so a configured value is always matched literally.
 import { AUTOFIRE_DEFAULTS, cleanText } from "../lib/autotorch.mjs";
+import { DEFAULT_STANDING_GO_PHRASES } from "../lib/autofire-vocabulary.mjs";
 
 const LIST_KEYS = Object.keys(AUTOFIRE_DEFAULTS).filter((key) => Array.isArray(AUTOFIRE_DEFAULTS[key]));
 const BUILT_IN_LISTS = new Set(LIST_KEYS.map((key) => AUTOFIRE_DEFAULTS[key]));
@@ -67,6 +68,28 @@ export function outwardActPattern(policy) {
   );
 }
 
+const STANDING_GO_APOSTROPHE = "['\u2019]?";
+
+const standingGoPattern = new RegExp(
+  `(?<!\\w)(?:${DEFAULT_STANDING_GO_PHRASES.map((phrase) => literalWithFlexibleSpaces(phrase).replace(/'/g, STANDING_GO_APOSTROPHE)).join("|")})(?!\\w)`,
+  "gi",
+);
+
+const NEGATOR = /(?<!\w)(?:don['\u2019]?t|do\s+not|never|not)(?!\w)/i;
+const SENTENCE = /[\s\S]*?(?:[.!?]+(?=\s|$)|\n[ \t]*\n|$)/g;
+const QUOTED = [/```[\s\S]*?(?:```|$)/g, /`[^`]*`/g, /^[ \t]*>.*$/gm, /"[^"]*"/g, /\u201C[^\u201D]*\u201D/g];
+
+const withoutQuotedText = (text) => QUOTED.reduce((kept, quoted) => kept.replace(quoted, "_"), text);
+
+function hasStatedStandingGo(text) {
+  const stated = withoutQuotedText(text);
+  if (stated.trimEnd().endsWith("?")) return false;
+  return [...stated.matchAll(SENTENCE)].some(([sentence]) =>
+    !sentence.trimEnd().endsWith("?") &&
+    [...sentence.matchAll(standingGoPattern)].some((match) => !NEGATOR.test(sentence.slice(0, match.index))),
+  );
+}
+
 export function armPatterns(policy) {
   const alternatives = policy.arm_phrases.map((word) => AUTOFIRE_DEFAULTS.arm_phrases.includes(word) ? escapeRegExp(word) : literalWithFlexibleSpaces(word));
   const phrase = alternatives.length ? `(?:${alternatives.join("|")})` : "(?!)";
@@ -77,6 +100,7 @@ export function armPatterns(policy) {
   return {
     arm: {
       test: (text) => {
+        if (hasStatedStandingGo(text)) return true;
         const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
         if (!lines.length) return false;
         const [first, last] = [lines[0], lines[lines.length - 1]];

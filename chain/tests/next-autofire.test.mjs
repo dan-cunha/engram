@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
 import { asksUserToCheck, decide, findNext, needsUser, noToolCallsSinceBlock, noToolCallsSinceBlockOfFile, once, parkedStepsAbove, stopReads } from "../hooks/next-autofire.mjs";
-import { endMessage } from "../lib/autotorch.mjs";
 import { readState, writeState, statePath, claimHandoff } from "../lib/autotorch-state.mjs";
 import { armedContext } from "../lib/autofire-vocabulary.mjs";
+import { endArmedRun } from "../lib/autotorch.mjs";
 import { policyOf } from "../hooks/autofire-patterns.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,7 +20,7 @@ const LOADER = join(ROOT, "loader", "loader.mjs");
 
 const SAM = { user_name: "Sam", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
 const CFG = { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true, ...SAM };
-const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
+const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null, paused: false, pausedOn: null };
 const ARMED = { ...FRESH, armed: true, policySession: "s1" };
 const NONE = { verdict: null, state: null, end: null };
 const STOOD_DOWN = { ...NONE, skipped: true };
@@ -195,9 +195,8 @@ test("a torch Next repeated after a torch block is not a park: it does not re-fi
   const first = run({ message: TORCH, state: ARMED });
   const again = run({ message: TORCH, state: first.state });
   assert.deepEqual([again.verdict, again.end], [null, "unfired"]);
-  assert.deepEqual([again.state.parked, again.state.handoff, again.state.run, again.state.armed], [[], false, null, false]);
+  assert.deepEqual([again.state.parked, again.state.handoff, again.state.run, again.state.armed], [[], false, null, true]);
   assert.equal(run({ message: TORCH, state: { ...first.state, armed: false }, cfg: { ...CFG, inline_requires_arm: false } }).end, null);
-  assert.equal(endMessage({ ...first.state, gen: 2 }, "unfired", 3), "auto-torch off after 2 generations: the torch did not fire");
 });
 
 test("a torch block closed as a plain Next: does not re-fire and is recorded parked", () => {
@@ -467,7 +466,7 @@ test("a held plain Next resumed at max_chain gets the held torch cap handling", 
   const { verdict, state, end, endState } = run({ message: "Done.", state: held, tasksOpen: () => false });
   assert.equal(verdict, null);
   assert.equal(end, "cap");
-  assert.deepEqual([state.run, state.heldTorch, state.count], [null, null, CFG.max_chain]);
+  assert.deepEqual([state.run, state.heldTorch, state.count], [null, null, 0]);
   assert.deepEqual(endState.parked.map((p) => p.text), [PLAIN_TEXT]);
   const noRun = run({ message: "Done.", state: { ...held, run: null }, tasksOpen: () => false });
   assert.deepEqual([noRun.verdict, noRun.end, noRun.state.heldTorch], [null, null, null]);
@@ -549,7 +548,7 @@ test("a held torch at max_chain ends the run at the cap instead of firing", () =
   const { verdict, state, end } = out;
   assert.equal(verdict, null);
   assert.equal(end, "cap");
-  assert.deepEqual([state.run, state.heldTorch, state.heldNoticed, state.count], [null, null, null, CFG.max_chain]);
+  assert.deepEqual([state.run, state.heldTorch, state.heldNoticed, state.count], [null, null, null, 0]);
   assert.equal("notice" in out, false);
 });
 
@@ -569,7 +568,7 @@ test("real run: a held torch cut by the cap lands in the run's parked.jsonl", ()
   mkdirSync(runDir);
   writeFileSync(join(runDir, "run.json"), "{}");
   writeFileSync(file, JSON.stringify({ ...HELD, version: 2, count: 1000, run: runDir, gen: 2, session: "s1" }));
-  assert.deepEqual(hook(s, { last_assistant_message: "Done.", stop_hook_active: true }, pane), { systemMessage: "auto-torch off after 2 generations: max_chain (10) reached" });
+  assert.deepEqual(hook(s, { last_assistant_message: "Done.", stop_hook_active: true }, pane), { systemMessage: "auto-torch paused after 2 generations: max_chain (10) reached" });
   const lines = readFileSync(join(runDir, "parked.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => [l.gen, l.text]), [[2, HELD.heldTorch]]);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).run, null);
@@ -610,8 +609,8 @@ test("a held torch at max_chain with no run open is dropped without ending a run
   const { verdict, state, end, notice } = run({ message: "Done.", state: { ...HELD, count: CFG.max_chain, heldNoticed: HELD.heldTorch }, stopHookActive: true });
   assert.equal(verdict, null);
   assert.equal(end, null);
-  assert.deepEqual([state.heldTorch, state.heldNoticed, state.armed], [null, null, false]);
-  assert.equal(notice, `auto-torch: dropped held "${HELD.heldTorch}": max_chain (${CFG.max_chain}) reached; auto-torch off.`);
+  assert.deepEqual([state.heldTorch, state.heldNoticed, state.armed], [null, null, true]);
+  assert.equal(notice, `auto-torch: dropped held "${HELD.heldTorch}": max_chain (${CFG.max_chain}) reached; auto-torch paused.`);
 });
 
 test("decide marks the facts the status line reads: a stand-down, a hold, a drop, a Wave-check skip and a Wave-check block", () => {
@@ -785,7 +784,7 @@ test("a held torch Next repeated at max_chain with no run open and tasks closed 
   const held = { ...HELD, heldNoticed: HELD.heldTorch, count: CFG.max_chain };
   const { verdict, end, state } = run({ message: TORCH, state: held, stopHookActive: true, tasksOpen: () => false });
   assert.deepEqual([verdict, end], [null, "cap"]);
-  assert.deepEqual([state.heldTorch, state.heldNoticed, state.armed], [null, null, false]);
+  assert.deepEqual([state.heldTorch, state.heldNoticed, state.armed], [null, null, true]);
 });
 
 test("a held torch Next repeated while tasks are still open re-holds it and keeps the notice", () => {
@@ -999,12 +998,12 @@ test("a Next that needs Sam is parked: blocked with a park reason, never run, ne
   assert.equal(torchy.state.handoff, false);
 });
 
-test("the parked Next coming back lets the stop through, and ends an armed run on parked steps, disarmed", () => {
+test("the parked Next coming back lets the stop through, and ends an armed run on parked steps, still armed", () => {
   const first = run({ message: "Next: push main.", state: ARMED });
   const again = run({ message: "Parked: nothing else.\nNext: push main.", state: first.state });
   assert.equal(again.verdict, null);
   assert.equal(again.end, "parked");
-  assert.deepEqual([again.state.armed, again.state.run, again.state.gen, again.state.parked], [false, null, 1, []]);
+  assert.deepEqual([again.state.armed, again.state.run, again.state.gen, again.state.parked], [true, null, 1, []]);
 });
 
 test("an unarmed parked Next gets no block: nothing is auto-running, so there is nothing to park", () => {
@@ -1054,7 +1053,7 @@ test("an armed turn with no Next ends finished when tasks are known closed or no
     assert.equal(run({ message: "0 of 2 back.", state: armed, stopHookActive, openTaskIds: () => null }).end, "finished");
     assert.equal(run({ message: "\u23f3 Queued: merge.\nStill waiting on them.", state: armed, stopHookActive, openTaskIds: () => ["a1"] }).end, "finished");
   }
-  assert.equal(run({ message: "0 of 2 back.", state: ARMED }).end, "finished");
+  assert.equal(run({ message: "0 of 2 back.", state: { ...ARMED, count: 1 } }).end, "finished");
 });
 
 test("a closing Queued line over open tasks keeps the arm and the parked list after a Next was parked", () => {
@@ -1077,7 +1076,7 @@ test("a kept-armed parked run ends parked on the notification turn that finds th
   assert.equal(kept.end, null);
   const notified = { ...armed, notificationTurn: true };
   const done = run({ ...FIRST_STOP, message: "Both merged; suites green.", state: notified, openTaskIds: () => [] });
-  assert.deepEqual([done.verdict, done.end, done.state.armed], [null, "parked", false]);
+  assert.deepEqual([done.verdict, done.end, done.state.armed], [null, "parked", true]);
   assert.deepEqual(done.endState.parked, [parkedNext]);
   assert.deepEqual(run({ ...FIRST_STOP, message: "Both merged.\n\u23f3 Queued: more.", state: notified, openTaskIds: () => ["a1"] }), NONE);
   const withNext = run({ ...FIRST_STOP, message: "Both merged.\n\nNext: run the migration tests.", state: notified, openTaskIds: () => [] });
@@ -1098,11 +1097,18 @@ test("a Queued line leaves an unarmed pane as it was and is not a Next", () => {
   assert.equal(findNext("\u23f3 Queued: merge."), null);
 });
 
-test("an armed stretch ends and disarms when a stop has no Next, with or without a run dir", () => {
+test("an armed stretch ends and pauses when a stop has no Next, with or without a run dir", () => {
   assert.equal(run({ message: "All done.", state: { ...ARMED, run: "/r", gen: 3 } }).end, "finished");
-  const first = run({ message: "All done.", state: ARMED, stopHookActive: false });
+  const first = run({ message: "All done.", state: { ...ARMED, count: 1 }, stopHookActive: true });
   assert.equal(first.end, "finished");
-  assert.equal(first.state.armed, false);
+  assert.deepEqual([first.state.armed, first.state.count], [true, 0]);
+});
+
+test("an armed human turn that ran nothing and ends with no Next ends nothing: the pane stays armed and quiet", () => {
+  const out = run({ message: "All done.", state: ARMED, stopHookActive: false });
+  assert.deepEqual([out.verdict, out.end], [null, null]);
+  assert.equal(out.state?.armed ?? true, true);
+  assert.deepEqual(run({ ...FIRST_STOP, message: "Nothing left.", state: { ...ARMED, notificationTurn: true } }), NONE);
 });
 
 const NOTIFIED = { ...ARMED, notificationTurn: true };
@@ -1121,7 +1127,7 @@ test("a notification turn's first stop with no Next keeps an armed run while tas
 
 test("a notification turn with no Next, no Queued line and tasks known closed ends the stretch finished", () => {
   const out = run({ ...FIRST_STOP, message: "Both agents back; nothing left.", state: { ...NOTIFIED, run: "/r", gen: 3, count: 2 } });
-  assert.deepEqual([out.verdict, out.end, out.state.armed, out.state.count], [null, "finished", false, 2]);
+  assert.deepEqual([out.verdict, out.end, out.state.armed, out.state.count], [null, "finished", true, 0]);
 });
 
 test("a notification turn that ends with a Next fires as usual", () => {
@@ -1175,49 +1181,71 @@ test("real run: the arm hook records the turn's origin and the Stop hook honours
   assert.deepEqual([stateOf(s).armed, stateOf(s).notificationTurn], [false, false]);
 });
 
-test("max_chain ends an armed run with a cap reason and disarms; an unarmed chain just stops", () => {
+test("max_chain ends an armed run with a cap reason and pauses; an unarmed chain just stops", () => {
   const spent = { ...ARMED, count: 3, lastNext: "Next: old", run: "/r", gen: 4 };
   const r = run({ state: spent });
   assert.equal(r.verdict, null);
   assert.equal(r.end, "cap");
-  assert.deepEqual([r.state.armed, r.state.run, r.state.gen], [false, null, 1]);
+  assert.deepEqual([r.state.armed, r.state.run, r.state.gen, r.state.count], [true, null, 1, 0]);
   assert.equal(run({ state: { ...spent, armed: false } }).end, null);
 });
 
-test("a notification turn after a cap or park closed the run gets no second ending: idle, no notice", () => {
+test("a notification turn after a pause is idle: it fires nothing, and only a human turn resumes the chain", () => {
   const capped = run({ state: { ...ARMED, count: 3, lastNext: "Next: old", run: "/r", gen: 4 } });
   assert.equal(capped.end, "cap");
-  const afterCap = run({ ...FIRST_STOP, state: { ...capped.state, notificationTurn: true }, message: "Next: another step." });
-  assert.deepEqual([afterCap.verdict, afterCap.end], [null, null]);
-
-  const parked = run({ message: "Next: push main.", state: { ...ARMED, run: "/r", gen: 2 } });
-  const closed = run({ message: "Next: push main.", state: parked.state });
-  assert.equal(closed.end, "parked");
-  const afterPark = run({ ...FIRST_STOP, state: { ...closed.state, notificationTurn: true }, message: "Next: push main." });
-  assert.deepEqual([afterPark.verdict, afterPark.end], [null, null]);
+  assert.equal(capped.state.paused, true);
+  const notified = { ...capped.state, notificationTurn: true };
+  assert.deepEqual(run({ ...FIRST_STOP, state: notified, message: "Agent finished; nothing left." }), NONE);
+  assert.deepEqual(run({ ...FIRST_STOP, state: notified, message: "Next: another step." }), NONE);
+  const human = run({ ...FIRST_STOP, state: capped.state, message: "Next: another step." });
+  assert.match(human.verdict.reason, /run this Next now/);
+  assert.deepEqual([human.state.paused, human.state.count], [false, 1]);
 });
 
-test("a run closed by parked, finished, or cap disarms the pane", () => {
+test("the parked Next coming back on the next human turn is idle and silent; a different Next fires", () => {
+  const parked = run({ message: "Next: push main.", state: ARMED });
+  const closed = run({ message: "Next: push main.", state: parked.state });
+  assert.deepEqual([closed.end, closed.state.paused], ["parked", true]);
+  const again = run({ ...FIRST_STOP, message: "Still waiting.\n\nNext: push main.", state: closed.state });
+  assert.deepEqual([again.verdict, again.end], [null, null]);
+  assert.equal("notice" in again, false);
+  const other = run({ ...FIRST_STOP, message: "Next: run the tests.", state: again.state ?? closed.state });
+  assert.match(other.verdict.reason, /run this Next now/);
+  assert.equal(other.state.pausedOn, null);
+});
+
+test("a stretch that finishes after inline steps pauses without a desktop notice", () => {
+  const finished = run({ message: "All done.", state: { ...ARMED, count: 1 } });
+  assert.deepEqual([finished.end, finished.state.paused], ["finished", true]);
+  const seen = [];
+  assert.equal(endArmedRun({ state: { ...ARMED, count: 1 }, reason: "finished", max: 3, notifier: (m) => seen.push(m) }), null);
+  assert.equal(endArmedRun({ state: { ...ARMED, count: 1 }, reason: "unfired", max: 3, notifier: (m) => seen.push(m) }), null);
+  assert.deepEqual(seen, []);
+  assert.match(endArmedRun({ state: { ...ARMED, count: 1 }, reason: "cap", max: 3, notifier: (m) => seen.push(m) }), /auto-torch paused after 1 generation: max_chain \(3\) reached/);
+  assert.equal(seen.length, 1);
+});
+
+test("a run closed by parked, finished, or cap pauses the pane: still armed, chain count fresh", () => {
   const parked = run({ message: "Next: push main.", state: { ...ARMED, run: "/r", gen: 2 } });
   const closedByPark = run({ message: "", state: parked.state });
   const finished = run({ message: "All done.", state: { ...ARMED, run: "/r", gen: 3 } });
   const capped = run({ state: { ...ARMED, count: 3, lastNext: "Next: old", run: "/r", gen: 4 } });
   for (const [r, end] of [[closedByPark, "parked"], [finished, "finished"], [capped, "cap"]]) {
     assert.equal(r.end, end);
-    assert.deepEqual([r.state.armed, r.state.run, r.state.gen, r.state.parked], [false, null, 1, []], end);
+    assert.deepEqual([r.state.armed, r.state.run, r.state.gen, r.state.parked, r.state.count], [true, null, 1, [], 0], end);
   }
 });
 
-test("after a park the pane is disarmed: the answer turn's Next does not fire until an arm phrase arms it again", () => {
+test("after a park the pane stays armed: the answer turn's runnable Next fires without re-arming", () => {
   const parked = run({ message: "Next: push main.", state: ARMED });
   const closed = run({ message: "Next: push main.", state: parked.state });
   assert.equal(closed.end, "parked");
-  assert.equal(closed.state.armed, false);
-  assert.equal(run({ ...FIRST_STOP, message: "Pushed.\n\nNext: run the tests.", state: closed.state }).verdict, null);
-  assert.equal(run({ ...FIRST_STOP, message: TORCH, state: closed.state }).verdict, null);
-  const rearmed = { ...closed.state, armed: true };
-  assert.match(run({ ...FIRST_STOP, message: "Pushed.\n\nNext: run the tests.", state: rearmed }).verdict.reason, /run this Next now/);
-  assert.match(run({ ...FIRST_STOP, message: TORCH, state: rearmed }).verdict.reason, /torch:torch/);
+  assert.equal(closed.state.armed, true);
+  const inline = run({ ...FIRST_STOP, message: "Pushed.\n\nNext: run the tests.", state: closed.state });
+  assert.equal(inline.verdict.decision, "block");
+  assert.match(inline.verdict.reason, /run this Next now/);
+  assert.equal(inline.state.count, 1);
+  assert.match(run({ ...FIRST_STOP, message: TORCH, state: closed.state }).verdict.reason, /torch:torch/);
 });
 
 test("a STOP in the armed run closes it, disarms, and blocks nothing, torch or inline, now or at the next stop", () => {
@@ -1294,10 +1322,10 @@ test("real run: inline case blocks once, dedupes, and persists chain state in th
   const first = hook(s, input, pane);
   assert.equal(first.decision, "block");
   assert.match(first.reason, /inline/);
-  assert.deepEqual(hook(s, { ...input, stop_hook_active: true }, pane), { systemMessage: "auto-torch off after 1 generation: waiting on you: run the migration tests." });
+  assert.deepEqual(hook(s, { ...input, stop_hook_active: true }, pane), { systemMessage: "auto-torch paused after 1 generation: waiting on you: run the migration tests." });
   const files = readdirSync(join(s.cfg, "engram-autofire"));
   assert.equal(files.length, 1);
-  assert.deepEqual(JSON.parse(readFileSync(join(s.cfg, "engram-autofire", files[0]), "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "s1", count: 1, lastNext: "Next: run the migration tests." });
+  assert.deepEqual(JSON.parse(readFileSync(join(s.cfg, "engram-autofire", files[0]), "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "s1", armed: true, paused: true, pausedOn: "run the migration tests" });
 });
 
 test("real run: a Stop that leaves pane state as it reads writes no state file", () => {
@@ -1337,7 +1365,7 @@ test("real run: chain count is keyed by pane so it survives a new session id, an
   assert.equal(readdirSync(dir).length, 1);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).count, 2);
   hook(s, { session_id: "c", last_assistant_message: "Finished.", transcript_path: t }, pane);
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "b" });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { ...FRESH, version: 2, session: "s1", policySession: "b", armed: true, paused: true });
 });
 
 test("real run: after ordinary human turns the chain count resets, so autofire keeps working", () => {
@@ -1527,10 +1555,10 @@ test("real run: a held torch dropped at max_chain with no run open sends one not
   const file = join(dir, readdirSync(dir)[0]);
   writeFileSync(file, JSON.stringify({ ...HELD, version: 2, count: 1000, session: "s1" }));
   writeFileSync(file.replace(/\.json$/, ".notice.json"), JSON.stringify({ text: HELD_TEXT, id: "stale", at: 0, noticed: true }));
-  assert.deepEqual(hook(s, { last_assistant_message: "Done.", transcript_path: transcript(s, 1000), stop_hook_active: true }, pane), { systemMessage: `auto-torch: dropped held "${HELD_TEXT}": max_chain (10) reached; auto-torch off.` });
+  assert.deepEqual(hook(s, { last_assistant_message: "Done.", transcript_path: transcript(s, 1000), stop_hook_active: true }, pane), { systemMessage: `auto-torch: dropped held "${HELD_TEXT}": max_chain (10) reached; auto-torch paused.` });
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n") : []);
   for (let i = 0; i < 50 && calls().length < 2; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.deepEqual(calls(), [`notify auto-torch: dropped held "${HELD_TEXT}": max_chain (10) reached; auto-torch off. -t torch -b blk-cap-drop`, "badge -b blk-cap-drop"]);
+  assert.deepEqual(calls(), [`notify auto-torch: dropped held "${HELD_TEXT}": max_chain (10) reached; auto-torch paused. -t torch -b blk-cap-drop`, "badge -b blk-cap-drop"]);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).heldTorch, null);
   assert.equal(existsSync(file.replace(/\.json$/, ".notice.json")), false);
 });

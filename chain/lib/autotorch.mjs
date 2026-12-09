@@ -64,16 +64,17 @@ const REASONS = {
   cap: (s, max) => `max_chain (${max}) reached`,
   stop: () => "stopped from the dashboard",
   parked: (s) => `waiting on you: ${(s.parked[0]?.text ?? "").replace(/^[\s*]*Next[^:]*:\**\s*/, "").slice(0, 100)}`,
-  finished: () => "no further Next",
-  unfired: () => "the torch did not fire",
 };
+
+const SILENT_ENDS = new Set(["finished", "unfired"]);
 
 export function endMessage(state, reason, max, held = null) {
   const heldNote = held ? `; held: "${held}"` : "";
-  return `auto-torch off after ${state.gen} generation${state.gen === 1 ? "" : "s"}: ${REASONS[reason](state, max)}${heldNote}`;
+  const verb = reason === "stop" ? "off" : "paused";
+  return `auto-torch ${verb} after ${state.gen} generation${state.gen === 1 ? "" : "s"}: ${REASONS[reason](state, max)}${heldNote}`;
 }
 
-// `state` is the pane state as it stood when the run ended. One notice per run: a run dir already marked ended stays silent. Returns the notice sent, or null when none was.
+// `state` is the pane state as it stood when the run ended. One notice per run: a run dir already marked ended stays silent, and so does a run that merely finished or whose torch did not fire. Returns the notice sent, or null when none was.
 export function endArmedRun({ state, reason, max, held = null, now = Date.now(), notifier = notify }) {
   const hasRun = state.run && isRunDir(state.run);
   if (hasRun) {
@@ -82,6 +83,7 @@ export function endArmedRun({ state, reason, max, held = null, now = Date.now(),
     appendParked(state.run, state.gen, state.parked.map((e, i) => (i === cutIndex ? { ...e, cutByCap: true } : e)));
     if (!markRunEnded(state.run, { reason, gens: state.gen, ts: now })) return null;
   }
+  if (SILENT_ENDS.has(reason)) return null;
   const message = endMessage(state, reason, max, hasRun ? null : held);
   notifier(message);
   return message;

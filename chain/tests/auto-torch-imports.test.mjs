@@ -8,7 +8,7 @@ const LIB = resolve(dirname(fileURLToPath(import.meta.url)), "..", "lib");
 const HOOKS = resolve(LIB, "..", "hooks");
 const TORCH_HOOKS = resolve(LIB, "..", "..", "torch", "hooks");
 
-const AUTO_TORCH_HOOKS = ["auto-torch-arm.mjs", "autotorch-session.mjs", "autotorch-pend.mjs"];
+const AUTO_TORCH_HOOKS = ["auto-torch-arm.mjs", "autotorch-pend.mjs"];
 
 test("the auto-torch hooks read the waiting torch through chain's own pane-pending.mjs", () => {
   for (const name of AUTO_TORCH_HOOKS) assert.match(readFileSync(join(HOOKS, name), "utf8"), /from "\.\.\/lib\/pane-pending\.mjs"/, name);

@@ -3,8 +3,7 @@
 // and marks the session's Bash env as nested. It never reads the waiting-torch file, so it does not depend on whether session-handoff.mjs claimed it first.
 // Never throws into the session: any failure exits 0 silently.
 import { appendFileSync, readFileSync } from "node:fs";
-import { paneKey } from "../lib/pane-pending.mjs";
-import { claimPended, statePath, readState, writeState, isNestedSession, sessionIdentity, NESTED_MARKER } from "../lib/autotorch-state.mjs";
+import { claimPended, statePath, readState, writeState, stateMatchesFile, isNestedSession, hasStateKey, sessionIdentity, NESTED_MARKER } from "../lib/autotorch-state.mjs";
 import { endRunSilently, autofireConfig } from "../lib/autotorch.mjs";
 import { autofireDisabled } from "./next-autofire.mjs";
 import { policyOf } from "./autofire-patterns.mjs";
@@ -31,7 +30,7 @@ function markSession({ env, sessionId }) {
   if (lastMarker !== line) appendFileSync(env.CLAUDE_ENV_FILE, `${line}\n`);
 }
 
-const paneStateIgnored = ({ env, sessionId, cfg }) => env.ENGRAM_CHAIN_RUN || isNestedSession(env, sessionId) || !paneKey(env) || autofireDisabled(env, cfg);
+const paneStateIgnored = ({ env, sessionId, cfg }) => env.ENGRAM_CHAIN_RUN || isNestedSession(env, sessionId) || !hasStateKey(env, sessionId) || autofireDisabled(env, cfg);
 
 const armedHookOutput = (cfg) => ({ hookEventName: "SessionStart", additionalContext: armedContext(policyOf(cfg)) });
 
@@ -49,7 +48,9 @@ function disarmFreshSession({ env, source, sessionId, cfg }) {
     if (state.policySession !== null) writeState(path, { ...state, policySession: null });
     return;
   }
-  writeState(path, { ...state, armed: false, handoff: false, handoffPrompt: false, run: null, gen: 1, parked: [], heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null, session: sessionId ?? state.session });
+  const disarmed = { ...state, armed: false, handoff: false, handoffPrompt: false, run: null, gen: 1, parked: [], heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null, policySession: null };
+  if (!state.armed && stateMatchesFile(path, disarmed)) return;
+  writeState(path, { ...disarmed, session: sessionId ?? state.session });
   endRunSilently(state, "finished");
 }
 

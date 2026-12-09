@@ -13,7 +13,7 @@ import { dashboardMessages, transcriptPath } from "../lib/chain-log.mjs";
 
 const BASE_CFG = { enabled: true, max_chain: 3, pause_cut_tokens: 150_000, torch_requires_arm: true };
 const SAM = { user_name: "Sam", user_subject_pronoun: "she", user_possessive_pronoun: "her" };
-const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null };
+const FRESH = { count: 0, lastNext: null, handoff: false, armed: false, handoffPrompt: false, run: null, gen: 1, session: null, parked: [], notificationTurn: false, heldTorch: null, heldNoticed: null, paused: false, pausedOn: null };
 const ARMED = { ...FRESH, armed: true, policySession: "s1" };
 
 const verdictFor = ({ message, cfg, state = ARMED, tokens = 1000, stopHookActive = true }) =>
@@ -37,7 +37,7 @@ test("configured as Sam, the armed context carries today's park policy byte for 
   const armed = armedContext(policyOf({ ...BASE_CFG, ...SAM }));
   assert.equal(armed.split(TODAY_NEEDS_SAM).length, 2);
   assert.ok(armed.startsWith("Next auto-fire is armed in this pane."));
-  assert.ok(armed.endsWith(`The arm carries across its own handoffs and ends with the run or when Sam says "auto torch off".`));
+  assert.ok(armed.endsWith(`The arm carries across its own handoffs and is disarmed only when Sam says "auto torch off" or a fresh session starts; a parked, finished or capped stretch only pauses it, and only a human turn resumes it.`));
 });
 
 test("configured as Sam, every emitted reason is a short pointer to that policy", () => {
@@ -158,6 +158,48 @@ test("a configured arm phrase obeys the same command rule", () => {
   const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: { arm_phrases: ["engage now"] } }).state.armed;
   for (const prompt of ["engage now", "go engage   now", "line one\nengage now"]) assert.equal(armed(prompt), true, prompt);
   for (const prompt of ["don't engage now", "what does engage now do", "does this have engage now?", "no engage now", "don't engage now, but engage now", "when you're done, engage now"]) assert.equal(armed(prompt), false, prompt);
+});
+
+test("a standing-go phrase anywhere in a prompt arms, a question about it or a bare continue does not", () => {
+  const armed = (prompt) => decideArm({ prompt, sessionId: "a", state: FRESH, cfg: {} }).state.armed;
+  for (const prompt of [
+    "Finish the audit and keep going until you need me for the rest.",
+    "Fix the bug, then continue until you need me. Report back after.",
+    "Please DON'T   STOP unless you need me, thanks",
+    "dont stop for me\nrun the tests",
+    "Run it, don\u2019t wait for me while I'm out",
+    "Why?\nUntil you need me for something, run the tests.",
+    "Do not stop unless you need me.",
+    "Please do not wait for me",
+    "Run the tests.\n\nDo not stop for me",
+    "Read foo.js and keep going until you need me",
+    "No, keep going until you need me",
+    "No problem, keep going until you need me",
+  ]) assert.equal(armed(prompt), true, prompt);
+  for (const prompt of [
+    "Should I continue until you need me?",
+    "Can you keep going until you need me, or should I check in first?",
+    "continue",
+    "keep going",
+    "I will not wait for you; you can wait for me",
+    "Don't continue until you need me; stop after step 1.",
+    "I never said keep going until you need me.",
+    "Do not keep going until you need me, just run it",
+    'The README says "don\'t stop for me" arms it. Is that right?',
+    'The README says "don\'t stop for me" arms it.',
+    "The README says \u201Cdon\u2019t stop for me\u201D arms it.",
+    "The phrase `keep going until you need me` arms it.",
+    "```\nkeep going until you need me\n```\nrun the tests",
+    "> keep going until you need me\nrun the tests",
+    "Can you keep going until you need me on foo.js or check in?",
+    "Can you keep going until you need me\nor should I check in?",
+    "Keep going until you need me, run the tests.\nWhy does that arm it?",
+  ]) assert.equal(armed(prompt), false, prompt);
+});
+
+test("a standing-go phrase does not disarm, and an off phrase beside it still does", () => {
+  assert.equal(decideArm({ prompt: "continue until you need me", sessionId: "a", state: ARMED, cfg: {} }).state.armed, true);
+  assert.equal(decideArm({ prompt: "continue until you need me, auto torch off", sessionId: "a", state: ARMED, cfg: {} }).state.armed, false);
 });
 
 test("the auto next aliases arm, and their off forms disarm", () => {

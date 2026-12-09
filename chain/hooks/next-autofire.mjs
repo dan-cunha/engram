@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stop hook: while armed (opt-in via "auto torch"; a stretch that finishes, parks or hits the cap disarms), when the final message ends in a `Next` line that needs no user input,
+// Stop hook: while armed (opt-in via "auto torch"; a stretch that finishes, parks or hits the cap pauses it, and only "auto torch off", a dashboard Stop or a fresh session disarms), when the final message ends in a `Next` line that needs no user input,
 // block the stop so Claude runs it, inline or via torch:torch. A Next that needs the user is parked. Disarmed, nothing fires. Any failure allows the stop.
 // A stop with no Next ends the stretch, unless the message closes with a `⏳ Queued:` line while background tasks are open or unreadable: that keeps the arm and the chain count.
 import { readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
@@ -90,16 +90,19 @@ const waveCheckFailedReason = (text) =>
 const heldNotice = (text, ids) => ids === null
   ? `auto-torch: holding "${text}": could not read the session transcript to check background tasks.`
   : `auto-torch: holding "${text}" until background tasks finish (${runningTasksText(ids)}). Stop them to let it fire.`;
-const capDroppedNotice = (text, max) => `auto-torch: dropped held "${text}": max_chain (${max}) reached; auto-torch off.`;
+const capDroppedNotice = (text, max) => `auto-torch: dropped held "${text}": max_chain (${max}) reached; auto-torch paused.`;
 const verifyFirstReason = ({ user_name: name }) =>
   `Next auto-fire: this Next asks ${name} to check or verify something. Try it first: run the check yourself (headless run, screenshot, log) and report what you saw. ` +
   `Only if it is a physical or credential step, leave it, batch it with everything else ${name} must do, and list what to watch for first.`;
 const parkReason = (text, { user_name: name }) => `Next auto-fire: this Next needs ${name}, so do NOT run it. Park it per the ${PARK_POLICY_NAME}.\n${text}`;
 
 // Pane state that survives a human turn: the arm and the run it belongs to.
-const humanTurn = (s) => ({ ...FRESH_STATE, parked: [], armed: s.armed, run: s.run, gen: s.gen, session: s.session, handoffPrompt: s.handoffPrompt, policySession: s.policySession });
+const humanTurn = (s) => ({ ...FRESH_STATE, parked: [], armed: s.armed, run: s.run, gen: s.gen, session: s.session, handoffPrompt: s.handoffPrompt, policySession: s.policySession, pausedOn: s.pausedOn });
 const runClosed = ({ verifyFirst, ...s }) => ({ ...s, run: null, gen: 1, parked: [], handoff: false, handoffPrompt: false, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pended: null });
-const stretchEnded = (s) => ({ ...runClosed(s), armed: false });
+const stretchPaused = (s, pausedOn = s.pausedOn) => ({ ...runClosed(s), count: 0, lastNext: null, paused: true, pausedOn });
+const stretchStopped = (s) => ({ ...runClosed(s), armed: false });
+const parkedKeyOf = (parked) => (parked.length ? parkKey(parked.at(-1).text) : null);
+const stretchRan = (s) => s.count > 0 || Boolean(s.run) || s.parked.length > 0;
 
 function endedParked(current, steps, now) {
   const seen = new Set(current.parked.map((p) => parkKey(p.text)));
@@ -110,7 +113,8 @@ function endedParked(current, steps, now) {
       added.push({ text, ts: now });
     }
   }
-  return { verdict: null, state: stretchEnded(current), end: "parked", endState: { ...current, parked: [...current.parked, ...added] } };
+  const parked = [...current.parked, ...added];
+  return { verdict: null, state: stretchPaused(current, parkedKeyOf(parked)), end: "parked", endState: { ...current, parked } };
 }
 
 // A stop without stop_hook_active starts a human turn, which resets the chain, unless it is the session a torch handoff started or a notification turn.
@@ -132,7 +136,8 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   const withPolicy = (reason) => (policyDue ? `${reason}\n\n${firePolicyText(policy)}` : reason);
   const quiet = state.notificationTurn && !stopHookActive;
   let current = stateAtStop(state, stopHookActive);
-  if (current.armed && stopped) return { verdict: null, state: stretchEnded(current), end: "stop" };
+  if (current.armed && stopped) return { verdict: null, state: stretchStopped(current), end: "stop" };
+  if (current.armed && quiet && current.paused) return none;
   if (!current.armed && cfg.torch_requires_arm !== false && (current.heldTorch || current.heldNoticed)) current = { ...current, heldTorch: null, heldNoticed: null };
   const parsed = parseNext(message);
   const next = parsed.next;
@@ -141,8 +146,8 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
     if (current.lastNext === current.heldTorch) return { verdict: null, state: { ...current, heldTorch: null, heldNoticed: null }, end: null };
     if (current.count >= cfg.max_chain) {
       return current.run || current.parked.length
-        ? { verdict: null, state: stretchEnded(current), end: "cap", endState: { ...current, parked: [...current.parked, { text: current.heldTorch, ts: now }] } }
-        : { verdict: null, state: stretchEnded(current), end: null, notice: capDroppedNotice(current.heldTorch, cfg.max_chain), noticeKind: "drop" };
+        ? { verdict: null, state: stretchPaused(current), end: "cap", endState: { ...current, parked: [...current.parked, { text: current.heldTorch, ts: now }] } }
+        : { verdict: null, state: stretchPaused(current), end: null, notice: capDroppedNotice(current.heldTorch, cfg.max_chain), noticeKind: "drop" };
     }
     if (!canTorch()) {
       return {
@@ -154,7 +159,7 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
     }
     return {
       verdict: { decision: "block", reason: withPolicy(torchReason(current.heldTorch, policy)) },
-      state: { ...current, count: current.count + 1, lastNext: current.heldTorch, handoff: true, heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
+      state: { ...current, count: current.count + 1, lastNext: current.heldTorch, handoff: true, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pausedOn: null, ...delivery },
       end: null,
     };
   }
@@ -170,17 +175,18 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
     const queued = findQueued(message) !== null;
     const tasksMeanOpen = () => idsMeanOpen(openTaskIds());
     if (quiet) {
-      if (!current.armed || queued || tasksMeanOpen()) return none;
-      return current.parked.length ? endedParked(current, [], now) : { verdict: null, state: stretchEnded(current), end: "finished" };
+      if (!current.armed || queued || tasksMeanOpen() || !stretchRan(current)) return none;
+      return current.parked.length ? endedParked(current, [], now) : { verdict: null, state: stretchPaused(current), end: "finished" };
     }
     if (current.armed && queued && tasksMeanOpen()) {
       return stopHookActive ? idle : { ...idle, state: { ...current, heldTorch: null, heldNoticed: null } };
     }
-    const end = current.armed ? (current.parked.length ? "parked" : "finished") : null;
-    return { verdict: null, state: end ? stretchEnded(humanTurn(current)) : humanTurn(current), end };
+    const end = current.armed && stretchRan(state) ? (current.parked.length ? "parked" : "finished") : null;
+    return { verdict: null, state: end ? stretchPaused(humanTurn(current)) : humanTurn(current), end };
   }
   if (quiet && current.armed && current.parked.length) return endedParked(current, [...parsed.stepsAbove, next.text], now);
   const parks = needsUser(next.text, policy) || (current.verifyFirst === true && asksCheck);
+  if (current.armed && parks && current.pausedOn === parkKey(next.text)) return idle;
   const wantsTorch = next.torch || tokensUnreadable || (tokens ?? 0) >= cfg.pause_cut_tokens;
   if (!current.armed && cfg.inline_requires_arm !== false && (parks || cfg.torch_requires_arm !== false || !wantsTorch)) return idle;
   const stepsAbove = parsed.stepsAbove;
@@ -192,21 +198,21 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   if (repeated && current.waveCheckFailed) return idle;
   if (repeated && !torchesWhatWasRunInline) {
     if (!current.armed) return idle;
-    return next.torch ? { verdict: null, state: stretchEnded(current), end: "unfired" } : endedParked(current, [...stepsAbove, next.text], now);
+    return next.torch ? { verdict: null, state: stretchPaused(current), end: "unfired" } : endedParked(current, [...stepsAbove, next.text], now);
   }
   if (current.count >= cfg.max_chain) {
     if (!current.armed || (sameNext(current.heldTorch, next.text) && tasksOpen())) return idle;
-    return { verdict: null, state: stretchEnded(current), end: "cap" };
+    return { verdict: null, state: stretchPaused(current), end: "cap" };
   }
   if (stopHookActive && !quiet && ((parks && current.lastNext != null) || madeNoToolCalls())) {
     return current.armed
-      ? { verdict: null, state: stretchEnded(current), end: "parked", endState: { ...current, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }] } }
+      ? { verdict: null, state: stretchPaused(current, parkKey(next.text)), end: "parked", endState: { ...current, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }] } }
       : idle;
   }
   if (parks) {
     return {
       verdict: { decision: "block", reason: withPolicy(parkReason(next.text, policy)) },
-      state: { ...current, count: current.count + 1, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }], heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
+      state: { ...current, count: current.count + 1, lastNext: next.text, parked: [...current.parked, { text: next.text, ts: now }], heldTorch: null, heldNoticed: null, waveCheckFailed: false, pausedOn: null, ...delivery },
       end: null,
     };
   }
@@ -227,7 +233,7 @@ export function decide({ message, env, cfg, state, stopHookActive, tokens, token
   const asTorch = wantsTorch && !tasksHold;
   return {
     verdict: { decision: "block", reason: withPolicy((asTorch ? torchReason : inlineReason)(next.text, policy)) },
-    state: { ...current, count: current.count + 1, lastNext: next.text, handoff: current.handoff || asTorch, heldTorch: null, heldNoticed: null, waveCheckFailed: false, ...delivery },
+    state: { ...current, count: current.count + 1, lastNext: next.text, handoff: current.handoff || asTorch, heldTorch: null, heldNoticed: null, waveCheckFailed: false, pausedOn: null, ...delivery },
     end: null,
   };
 }

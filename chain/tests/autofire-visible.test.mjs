@@ -11,7 +11,7 @@ const outcome = (result, extra) => stopOutcome({ result: { ...IDLE, ...result },
 const BLOCK = { decision: "block", reason: "r" };
 
 test("an end line is exactly what endArmedRun sent, and nothing when it sent nothing", () => {
-  assert.deepEqual(outcome({ end: "finished" }, { endLine: "auto-torch off after 1 generation: no further Next" }), { decision: "end:finished", line: "auto-torch off after 1 generation: no further Next" });
+  assert.deepEqual(outcome({ end: "finished" }, { endLine: "auto-torch paused after 1 generation: no further Next" }), { decision: "end:finished", line: "auto-torch paused after 1 generation: no further Next" });
   assert.deepEqual(outcome({ end: "cap" }, { endLine: null }), { decision: "end:cap", line: null });
 });
 
@@ -27,7 +27,7 @@ test("a hold prints its notice only when the notice is due, and always logs hold
 });
 
 test("a cap-dropped held Next is a drop, not a hold", () => {
-  const notice = 'auto-torch: dropped held "x": max_chain (3) reached; auto-torch off.';
+  const notice = 'auto-torch: dropped held "x": max_chain (3) reached; auto-torch paused.';
   assert.deepEqual(outcome({ notice, noticeKind: "drop" }, { noticeDue: true }), { decision: "drop:cap", line: notice });
   assert.deepEqual(outcome({ notice, noticeKind: "drop" }, { noticeDue: false }), { decision: "drop:cap", line: null });
 });
