@@ -1239,9 +1239,15 @@ test("the contract carries the belief, check-one, null-result and Moved rules", 
   assert.match(text, /^- Every torch has `## Moved`: the Done-when clause this generation advanced, with a pointer to the evidence, or `none`\.$/m);
   assert.match(text, /^- Hand off at a work boundary, not only at the cut: once a chunk of work has moved a Done-when clause/m);
   assert.match(text, /such as carrying out a plan, spec or code this context already read\. Below the cut, the chain hook refuses a torch whose `## Moved` is `none` unless its Next is `BLOCKED:`\.$/m);
-  assert.match(text, /^- Finish fast: do the smallest run that meets the Done-when condition; do not spend extra time or tokens on work it does not require\.$/m);
   assert.doesNotMatch(text, /GPU/);
   assert.ok(text.endsWith("\n"));
+});
+
+test("the contract's finish-fast rule sits immediately before the hand-off rule", () => {
+  const lines = contractText("/r").split("\n");
+  const finishFast = lines.findIndex((line) => line.startsWith("- Finish fast:"));
+  assert.equal(lines[finishFast], "- Finish fast: beyond what this contract requires, do the least work that genuinely meets the Done-when condition. A hand-off at a work boundary is not extra work.");
+  assert.ok(lines[finishFast + 1].startsWith("- Hand off at a work boundary, not only at the cut:"));
 });
 
 let toolUseCounter = 0;
