@@ -39,7 +39,7 @@ test("torch --draft fills Where from git + transcript and offers plan headings v
   assert.match(r.out, /^## Next {3}<you:/m, "the model half is left as placeholders");
   assert.match(r.err, /## Step one: wire the CLI/, "headings offered verbatim, to copy not paraphrase");
   assert.doesNotMatch(r.out, /## State/, "State is off by default — the draft never offers the section");
-  assert.match(r.err, /fit: \d+ deterministic chars \/ 3500 — \d+ left/);
+  assert.match(r.err, /fit: \d+ deterministic chars \/ 1800 — \d+ left/);
   assert.match(r.err, /skip `torch fit`/, "a roomy deterministic half spends no fit call");
   assert.doesNotMatch(r.out, /deterministic chars/, "the budget never lands in the pasteable torch");
   rmSync(e.base, { recursive: true, force: true });
@@ -54,7 +54,7 @@ test("renderDraft reports deterministic lines used, the line cap and lines left,
     const roomy = renderDraft({ cwd: e.proj, tracker });
     assert.equal(roomy.detLines, 1);
     assert.equal(roomy.lineCap, 15);
-    assert.match(roomy.stderr, /fit: \d+ deterministic chars \/ 3500 — \d+ left · 1 deterministic lines \/ 15 — 14 left, .*skip `torch fit`/);
+    assert.match(roomy.stderr, /fit: \d+ deterministic chars \/ 1800 — \d+ left · 1 deterministic lines \/ 15 — 14 left, .*skip `torch fit`/);
     const tight = renderDraft({ cwd: e.proj, tracker, maxLines: 5 });
     assert.equal(tight.over, 0);
     assert.match(tight.stderr, /1 deterministic lines \/ 5 — only 4 left, .*measure with `torch fit` before emitting/);
@@ -62,7 +62,7 @@ test("renderDraft reports deterministic lines used, the line cap and lines left,
     assert.match(edge.stderr, /— 5 left, .*skip `torch fit`/);
     const over = renderDraft({ cwd: e.proj, tracker, maxLines: 0 });
     assert.equal(over.over, 1);
-    assert.match(over.stderr, /OVER: \d+ deterministic chars \/ 3500 · 1 deterministic lines \/ 0 — .*never truncate/);
+    assert.match(over.stderr, /OVER: \d+ deterministic chars \/ 1800 · 1 deterministic lines \/ 0 — .*never truncate/);
   } finally {
     if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
     rmSync(e.base, { recursive: true, force: true });
@@ -177,11 +177,23 @@ test("torch --draft reads traps out of tool output only when nothing was pasted"
   seedTranscript(e3, "ffffffff-1111-2222-3333-444444444444", [
     { type: "user", cwd: e3.proj, timestamp: ts, message: { role: "user", content: [{ type: "tool_result", content: dump }] } },
   ]);
-  assert.doesNotMatch(draft(e3, []).out, /dumped/, "over 2x the cap, so it is a document, not a torch");
+  assert.doesNotMatch(draft(e3, []).out, /dumped/, "over 4x the cap, so it is a document, not a torch");
 
   rmSync(e.base, { recursive: true, force: true });
   rmSync(e2.base, { recursive: true, force: true });
   rmSync(e3.base, { recursive: true, force: true });
+});
+
+test("torch --draft still reads traps from a resumed stash written under the old 3500-char cap", () => {
+  const e = env();
+  const body = `## Traps\n- [legacy·2] a trap in a torch from before the cap dropped\n${"filler line\n".repeat(291)}`.slice(0, 3500);
+  const resumed = `─── legacy-stash ───\n${body}\n\n(popped — stash deleted; the thread is ephemeral again. Re-stash at session end if still dangling.)\n`;
+  assert.ok(resumed.length > 3600);
+  seedTranscript(e, "99999999-1111-2222-3333-444444444444", [
+    { type: "user", cwd: e.proj, timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "tool_result", content: resumed }] } },
+  ]);
+  assert.match(draft(e, []).out, /^- \[legacy·3\] a trap in a torch from before the cap dropped$/m);
+  rmSync(e.base, { recursive: true, force: true });
 });
 
 test("torch --draft says so when no prior traps are in the transcript", () => {

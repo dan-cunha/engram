@@ -13,7 +13,7 @@ export const CHAIN_DEFAULTS = deepFreeze({
   model: "opus",
   effort: "medium",
   cut: 200000,
-  torch_max_chars: 3500,
+  torch_max_chars: 1800,
   torch_max_lines: 15,
   gen_wall_clock_hours: 3,
   retries_per_gen: 3,

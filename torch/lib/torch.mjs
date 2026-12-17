@@ -206,8 +206,8 @@ export function inheritedCounted(session, kind, cap = PREPARE_DEFAULTS.max_torch
   for (const tools of [false, true]) {
     for (const c of records) {
       for (const blob of textBlobs(c, tools)) {
-        // A torch is capped, so an oversized tool blob is a document quoting trap lines, not a torch.
-        if (tools && blob.length > cap * 2) continue;
+        // A torch is capped (and torches stashed under an older, larger cap still resume), so a blob over 4x the cap is a document quoting trap lines, not a torch.
+        if (tools && blob.length > cap * 4) continue;
         const lines = countedLinesIn(blob)[kind];
         if (lines.length) return lines;
       }

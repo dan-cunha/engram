@@ -67,9 +67,9 @@ Examples, one per form, as `message` → `action`. `\n` is a line break. `(asks)
 
 ## Size cap
 
-Cap: 3,500 characters. The unit is the JS string length (UTF-16 code units) of the trimmed body.
+Cap: 1,800 characters. The unit is the JS string length (UTF-16 code units) of the trimmed body.
 
-Two settings, both defaulting to 3,500:
+Two settings, both defaulting to 1,800:
 
 - `prepare.max_torch_chars` (`max_torch_chars` in PREPARE_DEFAULTS): manual torches.
 - chain `torch_max_chars`: chain generations. Configured null means uncapped.

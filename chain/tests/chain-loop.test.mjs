@@ -137,7 +137,7 @@ test("a chain stash keeps a torch longer than the stash size cap, as the run lef
   call(w, 1, { sh: `mkdir -p '${join(runDir, "notes")}'\nprintf '%s' '${pending}' > '${join(runDir, "notes", "pending.md")}'\ntouch '${join(runDir, "DONE")}'`, out: [result(0.1)] });
   await runChain(runDir, harness().opts);
   const [stash] = listStashes(w.proj);
-  assert.ok(stash.body.length > 3500, `stash body is ${stash.body.length} chars`);
+  assert.ok(stash.body.length > 1800, `stash body is ${stash.body.length} chars`);
   assert.equal(stash.kind, "chain-done");
   done(w);
 });
