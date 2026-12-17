@@ -150,14 +150,14 @@ test("every stash --json and resume --json failure is one {ok:false, error} line
   rmSync(e.base, { recursive: true, force: true });
 });
 
-test("fit --json prints {ok, n, cap, over}: over the cap exits 1, an empty body measures 0, --max defaults to prepare.max_torch_chars, a bad --max is {ok:false}", () => {
+test("fit --json prints {ok, n, cap, lines, lineCap, charsOver, linesOver, over}: over the cap exits 1, an empty body measures 0, --max defaults to prepare.max_torch_chars, a bad --max is {ok:false}", () => {
   const e = env();
   mkdirSync(join(e.proj, ".engram"), { recursive: true });
   const fits = engJson(e, ["fit", "--json", "--max=10"], "short\n");
-  assert.deepEqual([fits.code, fits.json], [0, { ok: true, n: 5, cap: 10, over: 0 }]);
+  assert.deepEqual([fits.code, fits.json], [0, { ok: true, n: 5, cap: 10, lines: 1, lineCap: 15, charsOver: 0, linesOver: 0, over: 0 }]);
   const over = engJson(e, ["fit", "--json", "--max=3"], "abcdef");
-  assert.deepEqual([over.code, over.json], [1, { ok: true, n: 6, cap: 3, over: 3 }]);
-  assert.deepEqual(engJson(e, ["fit", "--json", "--max=3"], "").json, { ok: true, n: 0, cap: 3, over: 0 });
+  assert.deepEqual([over.code, over.json], [1, { ok: true, n: 6, cap: 3, lines: 1, lineCap: 15, charsOver: 3, linesOver: 0, over: 3 }]);
+  assert.deepEqual(engJson(e, ["fit", "--json", "--max=3"], "").json, { ok: true, n: 0, cap: 3, lines: 0, lineCap: 15, charsOver: 0, linesOver: 0, over: 0 });
   assert.equal(engJson(e, ["fit", "--json"], "x").json.cap, 1800);
   writeFileSync(join(e.proj, ".engram", "config.json"), JSON.stringify({ prepare: { max_torch_chars: 20 } }));
   assert.equal(engJson(e, ["fit", "--json"], "x").json.cap, 20);
