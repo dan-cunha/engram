@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { env, tc, seedTranscript, tool, draft } from "./cli-helpers.mjs";
 import { fakeAdapter } from "./tracker-helpers.mjs";
+import { renderDraft } from "../lib/torch.mjs";
 
 const ISSUE_FROM_BRANCH = `console.log(JSON.stringify({ issue: /PROJ-\\d+/.exec(process.argv.at(-1))?.[0] ?? null, review: null }));`;
 
@@ -42,6 +43,30 @@ test("torch --draft fills Where from git + transcript and offers plan headings v
   assert.match(r.err, /skip `torch fit`/, "a roomy deterministic half spends no fit call");
   assert.doesNotMatch(r.out, /deterministic chars/, "the budget never lands in the pasteable torch");
   rmSync(e.base, { recursive: true, force: true });
+});
+
+test("renderDraft reports deterministic lines used, the line cap and lines left, and measures when under 5 lines remain", () => {
+  const e = env();
+  const was = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = e.cfg;
+  const tracker = { issue: () => null, branch: () => ({ issue: null, review: null, reviewUnknown: null }) };
+  try {
+    const roomy = renderDraft({ cwd: e.proj, tracker });
+    assert.equal(roomy.detLines, 1);
+    assert.equal(roomy.lineCap, 15);
+    assert.match(roomy.stderr, /fit: \d+ deterministic chars \/ 3500 — \d+ left · 1 deterministic lines \/ 15 — 14 left, .*skip `torch fit`/);
+    const tight = renderDraft({ cwd: e.proj, tracker, maxLines: 5 });
+    assert.equal(tight.over, 0);
+    assert.match(tight.stderr, /1 deterministic lines \/ 5 — only 4 left, .*measure with `torch fit` before emitting/);
+    const edge = renderDraft({ cwd: e.proj, tracker, maxLines: 6 });
+    assert.match(edge.stderr, /— 5 left, .*skip `torch fit`/);
+    const over = renderDraft({ cwd: e.proj, tracker, maxLines: 0 });
+    assert.equal(over.over, 1);
+    assert.match(over.stderr, /OVER: \d+ deterministic chars \/ 3500 · 1 deterministic lines \/ 0 — .*never truncate/);
+  } finally {
+    if (was === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = was;
+    rmSync(e.base, { recursive: true, force: true });
+  }
 });
 
 test("torch --draft fails loud on an unknown session and an over-cap deterministic half", () => {

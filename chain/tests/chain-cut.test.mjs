@@ -94,6 +94,8 @@ test("above the cut the hand-off set is allowed", () => {
   assert.equal(f.call("Edit", { file_path: join(f.cwd, "notes", "a.md") }), null);
   assert.equal(f.call("Bash", { command: "  torch draft --session x" }), null);
   assert.equal(f.call("Bash", { command: "torch --draft" }), null);
+  assert.equal(f.call("Bash", { command: `torch fit < ${join(f.dir, "notes", "draft.md")}` }), null);
+  assert.equal(f.call("Bash", { command: "torch fit < x.md && rm x.md" }).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(f.call("Bash", { command: "engram torch --draft --session x" }).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(f.call("Bash", { command: "git commit -m x" }), null);
   assert.equal(f.call("Bash", { command: "ls -R" }), null);

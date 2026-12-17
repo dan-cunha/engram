@@ -14,7 +14,7 @@ import { torchPath, readRunJson, isCutTold, markCutTold } from "../lib/run-layou
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep"]);
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit"]);
-const BASH_PREFIXES = ["torch draft", "torch --draft", "torch torch --draft", "git add", "git commit", "git status", "git diff", "git log", "cat ", "ls ", "pgrep "];
+const BASH_PREFIXES = ["torch fit", "torch draft", "torch --draft", "torch torch --draft", "git add", "git commit", "git status", "git diff", "git log", "cat ", "ls ", "pgrep "];
 
 const TORCH_BINARY_DRAFT = /^(?:"[^"]*\/bin\/torch"|[^\s"']*\/bin\/torch)\s+(?:torch\s+--draft|draft)(?:\s|$)/;
 const READ_ONLY_COMMAND = /^(?:grep|rg|head|tail|wc)(?:\s|$)/;

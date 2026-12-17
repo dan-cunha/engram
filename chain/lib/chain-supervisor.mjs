@@ -6,7 +6,7 @@ import { join, basename, dirname, resolve, relative, delimiter } from "node:path
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { torchFit, listSavedTorches, saveTorch, dropSavedTorchesOfRun } from "./torch-files.mjs";
+import { torchFit, DEFAULT_MAX_TORCH_LINES, listSavedTorches, saveTorch, dropSavedTorchesOfRun } from "./torch-files.mjs";
 import { slugify, deriveTitle } from "./text.mjs";
 import { execCwd } from "./run-cwd.mjs";
 import { driverEvent, appendDriverEvent } from "./driver-events.mjs";
@@ -45,6 +45,7 @@ export function contractText(runDir, extra = []) {
     `- ${HEADLESS_NEVER_ASK} \`## Next\` starts with \`BLOCKED:\` only when the question blocks a Done-when clause and no other Done-when clause can move without the answer; quote that clause in Next. Any other question for the user is parked: list it under \`${PARKED_HEADING}\` in the torch and in the thread's notes, skip that item, keep working.`,
     "- A message that arrives from the user's own session or from a dashboard mid-generation is the one exception: treat it as the user's instruction for this generation.",
     "- File every result in the thread's `notes/*.md` before writing the torch. A torch is pointers; the notes are the memory.",
+    "- Measure the torch with `torch fit` before writing it to the torch path (body on stdin, or `torch fit < <file>` on a draft under `notes/`); recompress if over.",
     `- Tools a finding or a later generation relies on go in the project repo and are committed; only throwaway scratch goes under \`${runDir}/tools/\`, never the scratchpad.`,
     "- Before writing the torch, commit your own changes. When a file also holds changes you didn't make, stage only your hunks (`git apply --cached`); someone else's uncommitted edits never excuse leaving yours uncommitted. A diff saved under `tools/` is not a commit. An unapproved change carries `PROPOSED — unapproved` in its commit message.",
     `- ${headlessWaitingActsLine(PARKED_HEADING)}`,
@@ -178,16 +179,19 @@ export function buildPrompt({ goal, runDir, n, torch, torchPath, checkFailure = 
 
 // ---- inspection ------------------------------------------------------------
 
-export function inspectGeneration(runDir, n, torchCap) {
+const validCap = (cap) => Number.isInteger(cap) && cap > 0;
+
+export function inspectGeneration(runDir, n, torchCap, torchLineCap = DEFAULT_MAX_TORCH_LINES) {
   const body = readTorch(runDir, n);
   if (body !== null && closedReason(body) !== null) return { kind: "closed", body };
   if (isStopped(runDir)) return { kind: "stopped" };
   if (body !== null && blockedState(body)) return { kind: "blocked", body };
   if (isDone(runDir)) return { kind: "done" };
   if (body === null) return { kind: "none", why: "ended without a hand-off" };
-  if (torchCap === null) return { kind: "torch", body };
-  if (!Number.isInteger(torchCap) || torchCap <= 0) return { kind: "fatal", message: `cannot measure the torch: chain.torch_max_chars must be null or a positive whole number (got ${JSON.stringify(torchCap)})` };
-  const fit = torchFit(body, torchCap);
+  if (torchCap !== null && !validCap(torchCap)) return { kind: "fatal", message: `cannot measure the torch: chain.torch_max_chars must be null or a positive whole number (got ${JSON.stringify(torchCap)})` };
+  if (torchLineCap !== null && !validCap(torchLineCap)) return { kind: "fatal", message: `cannot measure the torch: chain.torch_max_lines must be null or a positive whole number (got ${JSON.stringify(torchLineCap)})` };
+  if (torchCap === null && torchLineCap === null) return { kind: "torch", body };
+  const fit = torchFit(body, torchCap ?? Infinity, torchLineCap);
   if (fit.over) return { kind: "torch", body, overcap: true, fit };
   return { kind: "torch", body };
 }
@@ -555,7 +559,7 @@ export async function runChain(runDir, opts = {}) {
         }
         emit("launch", { gen: n, attempt: attempt + 1, from: input.n, cut, model: settings.model, effort: settings.effort ?? null });
         const exit = await launchGeneration({ runDir, run, n, prompt, cut, settings });
-        const seen = inspectGeneration(runDir, n, settings.torch_max_chars);
+        const seen = inspectGeneration(runDir, n, settings.torch_max_chars, settings.torch_max_lines);
         if (seen.kind === "fatal") {
           emit("fatal", { message: seen.message });
           tell(`${prog} stopped: ${seen.message}`);
