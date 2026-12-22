@@ -48,6 +48,22 @@ export function peekPending({ env = process.env, now = Date.now(), cwd } = {}) {
   return { path, rec };
 }
 
+export function firstCwd(path) {
+  try {
+    for (const line of readFileSync(path, "utf8").split("\n", 200)) {
+      if (!line.trim()) continue;
+      try { const d = JSON.parse(line); if (d.cwd) return d.cwd; } catch {}
+    }
+  } catch {}
+  return null;
+}
+
+// A Stop hook's cwd follows the shell's `cd`; the record holds the folder the session started in.
+export function peekPendingAtStop({ env, cwd, transcriptPath }) {
+  const found = peekPending({ env });
+  return found && recordInProject(found.rec, firstCwd(transcriptPath) || cwd) ? found : null;
+}
+
 const recordAt = (file) => {
   try { return JSON.parse(readFileSync(file, "utf8")); } catch { return undefined; }
 };

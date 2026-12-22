@@ -4,10 +4,11 @@ import { join, sep, basename, relative, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { configDir, findProjectRoot } from "./paths.mjs";
+import { firstCwd } from "./pane-pending.mjs";
 import { PREPARE_DEFAULTS, prepareConfig } from "./prepare-config.mjs";
 import { trackerBranch, trackerIssue } from "./tracker.mjs";
 
-export { PREPARE_DEFAULTS, prepareConfig };
+export { PREPARE_DEFAULTS, prepareConfig, firstCwd };
 
 const HOME = homedir();
 const MAX_KEY_PATHS = 6;
@@ -25,16 +26,6 @@ function encodeCwd(cwd) { return cwd.replace(/[^A-Za-z0-9]/g, "-"); }
 function jsonlIn(dir) {
   try { return readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)); }
   catch { return []; }
-}
-
-export function firstCwd(path) {
-  try {
-    for (const line of readFileSync(path, "utf8").split("\n", 200)) {
-      if (!line.trim()) continue;
-      try { const d = JSON.parse(line); if (d.cwd) return d.cwd; } catch {}
-    }
-  } catch {}
-  return null;
 }
 
 function mtime(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
