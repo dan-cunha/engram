@@ -1,6 +1,6 @@
 # Over the cap after one recompress
 
-Shed whole lines in this order, and name what you shed in the confirm line:
+Shed whole lines in this order (the same order cuts a line overrun), and name what you shed in the confirm line:
 
 1. `Traps` — lowest survival count first (a `·0` has crossed no boundary yet)
 2. `State` — if you added one at all; `Next` and `Where` usually imply it

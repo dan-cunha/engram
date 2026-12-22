@@ -11,9 +11,9 @@ export const handoffCommands = (prog) => [
   },
   {
     name: "fit", order: 14,
-    flags: { max: "value", json: "bool" },
-    usage: `  ${prog} fit [--max n] <body>       measure a torch against prepare.max_torch_chars (default ${PREPARE_DEFAULTS.max_torch_chars}); stdin ok; exit 1 = over
-      --json   print {ok, n, cap, over} as one JSON line (exit codes unchanged; an empty body measures 0; a bad --max is {ok:false, error})`,
+    flags: { max: "value", "max-lines": "value", json: "bool" },
+    usage: `  ${prog} fit [--max n] [--max-lines n] <body>   measure a torch against prepare.max_torch_chars (default ${PREPARE_DEFAULTS.max_torch_chars}) and prepare.max_torch_lines non-blank lines (default ${PREPARE_DEFAULTS.max_torch_lines}); stdin ok; exit 1 = over either
+      --json   print {ok, n, cap, lines, lineCap, charsOver, linesOver, over} as one JSON line (exit codes unchanged; an empty body measures 0; a bad --max is {ok:false, error})`,
   },
   {
     name: "torch", order: 15,
@@ -27,10 +27,11 @@ export const handoffCommands = (prog) => [
   },
   {
     name: "stash", order: 16,
-    flags: { yes: "bool", title: "value", name: "value", all: "bool", apply: "bool", blocked: "bool", max: "value", json: "bool", prune: "bool", "stash-dir": "value", run: "value", kind: "value" },
+    flags: { yes: "bool", title: "value", name: "value", all: "bool", apply: "bool", blocked: "bool", max: "value", "max-lines": "value", json: "bool", prune: "bool", "stash-dir": "value", run: "value", kind: "value" },
     guard: { writeUnlessSubcommand: ["ls", "rename"] },
     usage: `  ${prog} stash --yes <body>         stash a torch to disk — fires only on the word "stash"; requires --yes (--title/--name optional)
       --max n   torch-size cap for this stash (default prepare.max_torch_chars, ${PREPARE_DEFAULTS.max_torch_chars})
+      --max-lines n   non-blank line cap for this stash (default prepare.max_torch_lines, ${PREPARE_DEFAULTS.max_torch_lines})
       --run <key> --kind <kind>   record the chain run and kind the stash belongs to
       --json   print {ok, path, name, title} as one JSON line (failures print {ok:false, error}, exit 1)
   ${prog} stash ls [--all] [--json] [--prune] [--stash-dir <path>]   list stashed torches (this repo, or --all across repos); --json prints every stash with its body (--all: one row per saved torch, with its project)

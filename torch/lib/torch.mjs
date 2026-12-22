@@ -4,10 +4,11 @@ import { join, sep, basename, relative, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { configDir, findProjectRoot } from "./paths.mjs";
+import { firstCwd } from "./pane-pending.mjs";
 import { PREPARE_DEFAULTS, prepareConfig } from "./prepare-config.mjs";
 import { trackerBranch, trackerIssue } from "./tracker.mjs";
 
-export { PREPARE_DEFAULTS, prepareConfig };
+export { PREPARE_DEFAULTS, prepareConfig, firstCwd };
 
 const HOME = homedir();
 const MAX_KEY_PATHS = 6;
@@ -25,16 +26,6 @@ function encodeCwd(cwd) { return cwd.replace(/[^A-Za-z0-9]/g, "-"); }
 function jsonlIn(dir) {
   try { return readdirSync(dir).filter((f) => f.endsWith(".jsonl")).map((f) => join(dir, f)); }
   catch { return []; }
-}
-
-export function firstCwd(path) {
-  try {
-    for (const line of readFileSync(path, "utf8").split("\n", 200)) {
-      if (!line.trim()) continue;
-      try { const d = JSON.parse(line); if (d.cwd) return d.cwd; } catch {}
-    }
-  } catch {}
-  return null;
 }
 
 function mtime(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
@@ -206,8 +197,8 @@ export function inheritedCounted(session, kind, cap = PREPARE_DEFAULTS.max_torch
   for (const tools of [false, true]) {
     for (const c of records) {
       for (const blob of textBlobs(c, tools)) {
-        // A torch is capped, so an oversized tool blob is a document quoting trap lines, not a torch.
-        if (tools && blob.length > cap * 2) continue;
+        // A torch is capped (and torches stashed under an older, larger cap still resume), so a blob over 4x the cap is a document quoting trap lines, not a torch.
+        if (tools && blob.length > cap * 4) continue;
         const lines = countedLinesIn(blob)[kind];
         if (lines.length) return lines;
       }
@@ -284,12 +275,15 @@ function gitFacts(root) {
   };
 }
 
+const MEASURE_LINES_LEFT = 5;
+
 /** Build the draft. `det` counts only the deterministic lines, so the reported budget is what the model actually has left. */
-export function renderDraft({ cwd = process.cwd(), sessionId, max, tracker = { issue: (root, branch) => trackerIssue(cwd, root, branch), branch: (root, branch) => trackerBranch(cwd, root, branch) } } = {}) {
+export function renderDraft({ cwd = process.cwd(), sessionId, max, maxLines, tracker = { issue: (root, branch) => trackerIssue(cwd, root, branch), branch: (root, branch) => trackerBranch(cwd, root, branch) } } = {}) {
   // Where addresses a REPO, so the git toplevel wins over the engram project root.
   const root = git(cwd, ["rev-parse", "--show-toplevel"]) || findProjectRoot(cwd);
   const cfg = prepareConfig(cwd) || {};
   const cap = max ?? (cfg.max_torch_chars ?? PREPARE_DEFAULTS.max_torch_chars);
+  const lineCap = maxLines ?? (cfg.max_torch_lines ?? PREPARE_DEFAULTS.max_torch_lines);
   const headroom = cfg.fit_check_headroom_chars ?? PREPARE_DEFAULTS.fit_check_headroom_chars;
   const notes = [];
 
@@ -356,7 +350,9 @@ export function renderDraft({ cwd = process.cwd(), sessionId, max, tracker = { i
     "",
   ].join("\n");
 
-  const detChars = [...det, whereLine, ...beliefBlock, ...(carried.length ? trapBlock : [])].join("\n").length;
+  const detText = [...det, whereLine, ...beliefBlock, ...(carried.length ? trapBlock : [])].join("\n");
+  const detChars = detText.length;
+  const detLines = nonBlankLines(detText);
   const err = [];
   if (session) err.push(`draft from session ${session.id.slice(0, 8)} · ${scan.records} records · ${session.subagents.length} subagent transcript(s)`);
   if (plan) {
@@ -375,21 +371,28 @@ export function renderDraft({ cwd = process.cwd(), sessionId, max, tracker = { i
   if (beliefs.length) err.push(`beliefs carried: ${beliefs.length} — counts ALREADY incremented, never re-count`);
   for (const n of notes) err.push(`note: ${n}`);
   const left = cap - detChars;
-  err.push(detChars > cap
-    ? `OVER: ${detChars} deterministic chars / ${cap} — shed key paths from Where; recompress, never truncate`
-    : left >= headroom
-      ? `fit: ${detChars} deterministic chars / ${cap} — ${left} left for the goal line, Next and Traps; skip \`torch fit\` unless your half runs past that`
-      : `fit: ${detChars} deterministic chars / ${cap} — only ${left} left for the goal line, Next and Traps; measure with \`torch fit\` before emitting`);
+  const linesLeft = lineCap - detLines;
+  const lineUse = `${detLines} deterministic lines / ${lineCap}`;
+  err.push(detChars > cap || detLines > lineCap
+    ? `OVER: ${detChars} deterministic chars / ${cap} · ${lineUse} — shed key paths from Where; recompress, never truncate`
+    : left >= headroom && linesLeft >= MEASURE_LINES_LEFT
+      ? `fit: ${detChars} deterministic chars / ${cap} — ${left} left · ${lineUse} — ${linesLeft} left, for the goal line, Next and Traps; skip \`torch fit\` unless your half runs past that`
+      : `fit: ${detChars} deterministic chars / ${cap} — only ${left} left · ${lineUse} — only ${linesLeft} left, for the goal line, Next and Traps; measure with \`torch fit\` before emitting`);
 
-  return { text: body, stderr: err.join("\n"), det: detChars, cap, over: Math.max(0, detChars - cap) };
+  return { text: body, stderr: err.join("\n"), det: detChars, cap, detLines, lineCap, over: Math.max(0, detChars - cap) + Math.max(0, detLines - lineCap) };
 }
 
 // A torch is a paste-carried artifact — it costs the next session context before
 // it has done anything, and in goal mode it becomes a `/goal` argument the CLI
 // hard-rejects past 4000 chars. So the cap is measured, not eyeballed: models
-// cannot count characters, and "keep it terse" has never held a torch down.
-// Returns { n, cap, over } — over > 0 means it does not fit.
-export function torchFit(body, cap) {
+// cannot count characters or lines, and "keep it terse" has never held a torch down.
+// Returns { n, cap, lines, lineCap, charsOver, linesOver, over } — over > 0 means it does not fit.
+export const nonBlankLines = (text) => text.split("\n").filter((l) => l.trim() !== "").length;
+
+export function torchFit(body, cap, lineCap = PREPARE_DEFAULTS.max_torch_lines) {
   const n = body.length;
-  return { n, cap, over: Math.max(0, n - cap) };
+  const lines = nonBlankLines(body);
+  const charsOver = Math.max(0, n - cap);
+  const linesOver = lineCap == null ? 0 : Math.max(0, lines - lineCap);
+  return { n, cap, lines, lineCap, charsOver, linesOver, over: charsOver + linesOver };
 }

@@ -61,7 +61,7 @@ With a plan file in play, the plan pointer carries the position — no restateme
 ## Traps   pre-filled by the draft — you audit each and add the new; omit if none
 ````
 
-Sections are a **ceiling, not a quota**. Target the lean end (~a few hundred tokens); a history-laden torch that re-narrates the session is the anti-example.
+Sections are a **ceiling, not a quota**. Target the lean end (at most `config.prepare.max_torch_lines` non-blank lines, default 15; aim for 12); a history-laden torch that re-narrates the session is the anti-example.
 
 ## Traps — the only memory that crosses the boundary
 
@@ -86,9 +86,9 @@ Add `## State` only when a cold session would be **wrong** without it: a half-ap
 
 ## The cap — measured, not estimated
 
-**Every torch is hard-capped at `config.prepare.max_torch_chars`** — per torch, not per prepare. The draft's `fit:` line prints the live cap. It is a ceiling for the worst session, not a target.
+**Every torch is hard-capped at `config.prepare.max_torch_chars` characters and `config.prepare.max_torch_lines` non-blank lines (default 15; aim for 12)** — per torch, not per prepare. The draft's `fit:` line prints both live caps. They are a ceiling for the worst session, not a target.
 
-That line says how much is left **and whether to measure**. Follow it: a `skip` verdict means the headroom (`config.prepare.fit_check_headroom_chars`, default 1200) is wider than any half you'd write, so `"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit` is a wasted call — emit. A `measure` verdict means the deterministic half already ate the budget:
+That line says how much is left **and whether to measure**. Follow it: a `skip` verdict means the headroom (`config.prepare.fit_check_headroom_chars`, default 1200) is wider than any half you'd write and at least 5 lines remain, so `"${CLAUDE_PLUGIN_ROOT}/bin/torch" fit` is a wasted call — emit. A `measure` verdict means the deterministic half already ate the budget:
 
 ````
 "${CLAUDE_PLUGIN_ROOT}/bin/torch" fit <<'TORCH'
@@ -96,7 +96,7 @@ That line says how much is left **and whether to measure**. Follow it: a `skip` 
 TORCH
 ````
 
-Measure too when no draft ran, or when your half visibly overran the headroom the draft quoted. Exit 0 prints `fit: <n>/<cap> chars — ok`. Exit 1 means over: **recompress and re-measure, never truncate** — a hard cut severs a section mid-line and the next session inherits a lie. Collapsing re-narration into pointers is where the bulk always is. Still over after one recompress? Follow the shed order in [references/cap.md](references/cap.md).
+Measure too when no draft ran, or when your half visibly overran the headroom the draft quoted. Exit 0 prints `fit: <n>/<cap> chars · <lines>/<cap> lines — ok`. Exit 1 means over: **recompress and re-measure, never truncate** — a hard cut severs a section mid-line and the next session inherits a lie. Collapsing re-narration into pointers is where the bulk always is. Still over after one recompress? Follow the shed order in [references/cap.md](references/cap.md).
 
 ## Stash — only on the literal word "stash"
 

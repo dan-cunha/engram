@@ -150,15 +150,15 @@ test("every stash --json and resume --json failure is one {ok:false, error} line
   rmSync(e.base, { recursive: true, force: true });
 });
 
-test("fit --json prints {ok, n, cap, over}: over the cap exits 1, an empty body measures 0, --max defaults to prepare.max_torch_chars, a bad --max is {ok:false}", () => {
+test("fit --json prints {ok, n, cap, lines, lineCap, charsOver, linesOver, over}: over the cap exits 1, an empty body measures 0, --max defaults to prepare.max_torch_chars, a bad --max is {ok:false}", () => {
   const e = env();
   mkdirSync(join(e.proj, ".engram"), { recursive: true });
   const fits = engJson(e, ["fit", "--json", "--max=10"], "short\n");
-  assert.deepEqual([fits.code, fits.json], [0, { ok: true, n: 5, cap: 10, over: 0 }]);
+  assert.deepEqual([fits.code, fits.json], [0, { ok: true, n: 5, cap: 10, lines: 1, lineCap: 15, charsOver: 0, linesOver: 0, over: 0 }]);
   const over = engJson(e, ["fit", "--json", "--max=3"], "abcdef");
-  assert.deepEqual([over.code, over.json], [1, { ok: true, n: 6, cap: 3, over: 3 }]);
-  assert.deepEqual(engJson(e, ["fit", "--json", "--max=3"], "").json, { ok: true, n: 0, cap: 3, over: 0 });
-  assert.equal(engJson(e, ["fit", "--json"], "x").json.cap, 3500);
+  assert.deepEqual([over.code, over.json], [1, { ok: true, n: 6, cap: 3, lines: 1, lineCap: 15, charsOver: 3, linesOver: 0, over: 3 }]);
+  assert.deepEqual(engJson(e, ["fit", "--json", "--max=3"], "").json, { ok: true, n: 0, cap: 3, lines: 0, lineCap: 15, charsOver: 0, linesOver: 0, over: 0 });
+  assert.equal(engJson(e, ["fit", "--json"], "x").json.cap, 1800);
   writeFileSync(join(e.proj, ".engram", "config.json"), JSON.stringify({ prepare: { max_torch_chars: 20 } }));
   assert.equal(engJson(e, ["fit", "--json"], "x").json.cap, 20);
   const bad = engJson(e, ["fit", "--json", "--max=0"], "x");
@@ -167,13 +167,13 @@ test("fit --json prints {ok, n, cap, over}: over the cap exits 1, an empty body 
   rmSync(e.base, { recursive: true, force: true });
 });
 
-test("the 3,500-char torch cap is enforced through the engram CLI: stash takes a body at the cap and refuses one char over", () => {
+test("the 1,800-char torch cap is enforced through the engram CLI: stash takes a body at the cap and refuses one char over", () => {
   const e = env();
-  const atCap = engJson(e, ["stash", "--json", "--yes", "--name=at-cap"], "x".repeat(3500));
+  const atCap = engJson(e, ["stash", "--json", "--yes", "--name=at-cap"], "x".repeat(1800));
   assert.deepEqual([atCap.code, atCap.json.ok], [0, true]);
-  const over = engJson(e, ["stash", "--json", "--yes", "--name=over-cap"], "x".repeat(3501));
+  const over = engJson(e, ["stash", "--json", "--yes", "--name=over-cap"], "x".repeat(1801));
   assert.equal(over.code, 1);
-  assert.deepEqual(over.json, { ok: false, error: "engram stash: 3501/3500 chars — OVER by 1; recompress, never truncate" });
+  assert.deepEqual(over.json, { ok: false, error: "engram stash: 1801/1800 chars — OVER by 1; recompress, never truncate" });
   rmSync(e.base, { recursive: true, force: true });
 });
 

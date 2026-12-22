@@ -14,7 +14,7 @@ The condition is `$ARGUMENTS`. When the user asked in prose, write the `Done whe
    chain new --goal "<the condition>" --name "<name>" [--check "<command>"]
    ```
 
-2. Run torch:prepare in normal mode and Write the torch with the Write tool to `<run>/gen-0.torch.md`. Chain mode is the write gate: do not stash.
+2. Run torch:prepare in normal mode and Measure the torch with `torch fit`; recompress if over. Write it with the Write tool to `<run>/gen-0.torch.md`. Chain mode is the write gate: do not stash.
 
 3. Launch the driver:
 

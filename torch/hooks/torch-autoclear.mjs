@@ -4,7 +4,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { peekPending, markPendingFired, unmarkPendingFired, pendingFired, pendingNoticed, claimPendingNotice, settlePendingNotice, pendingNoticeOwed, markPendingNoticeOwed, settleOwedNotice } from "../lib/pending.mjs";
+import { peekPendingAtStop, markPendingFired, unmarkPendingFired, pendingFired, pendingNoticed, claimPendingNotice, settlePendingNotice, pendingNoticeOwed, markPendingNoticeOwed, settleOwedNotice } from "../lib/pending.mjs";
 import { findPane, withPane, readPaneText, typeText, pressEnter, notifyPane } from "../lib/terminal.mjs";
 import { openTaskIds, runningTasksText, idsMeanOpen } from "../lib/open-tasks.mjs";
 
@@ -29,7 +29,7 @@ export function promptIsEmpty(scrollback) {
 
 export function shouldFire({ env, input }) {
   if (env.ENGRAM_CHAIN_RUN) return null;
-  const found = peekPending({ env, cwd: input?.cwd });
+  const found = peekPendingAtStop({ env, cwd: input?.cwd, transcriptPath: input?.transcript_path });
   if (!found || found.rec.auto !== true || pendingFired(found.path, found.rec)) return null;
   const pane = findPane(env);
   if (!pane) return null;
@@ -39,7 +39,7 @@ export function shouldFire({ env, input }) {
 
 export function owedNotice({ env, input }) {
   if (env.ENGRAM_CHAIN_RUN) return null;
-  const found = peekPending({ env, cwd: input?.cwd });
+  const found = peekPendingAtStop({ env, cwd: input?.cwd, transcriptPath: input?.transcript_path });
   if (!found || found.rec.auto !== true || !pendingFired(found.path, found.rec) || !pendingNoticeOwed(found.path, found.rec)) return null;
   const pane = findPane(env);
   return pane ? { ...found, pane } : null;

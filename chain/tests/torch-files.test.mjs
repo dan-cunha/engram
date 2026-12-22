@@ -143,8 +143,36 @@ test("the cut threshold follows torch's layering, engram config files as the per
 });
 
 test("torchFit measures the trimmed body's string length against the cap", () => {
-  assert.deepEqual(torchFit("  abcde\n", 3), { n: 5, cap: 3, over: 2 });
-  assert.deepEqual(torchFit("ab", 3), { n: 2, cap: 3, over: 0 });
+  assert.deepEqual(torchFit("  abcde\n", 3), { n: 5, cap: 3, lines: 1, lineCap: 15, charsOver: 2, linesOver: 0, over: 2 });
+  assert.deepEqual(torchFit("ab", 3), { n: 2, cap: 3, lines: 1, lineCap: 15, charsOver: 0, linesOver: 0, over: 0 });
+});
+
+test("torchFit counts non-blank lines against the line cap and a null line cap is uncapped", () => {
+  const body = "a\n\n  \nb\nc\n";
+  assert.deepEqual(torchFit(body, 100, 2), { n: 9, cap: 100, lines: 3, lineCap: 2, charsOver: 0, linesOver: 1, over: 1 });
+  assert.equal(torchFit(body, 100, 3).over, 0);
+  assert.equal(torchFit(body, 100, null).over, 0);
+});
+
+test("a torch over the line cap is flagged overcap with the line overrun, and null caps are independent", () => {
+  const w = world();
+  const runDir = startRun(w);
+  writeFileSync(join(runDir, "gen-1.torch.md"), Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n\n") + "\n");
+  const over = inspectGeneration(runDir, 1, 3500, 15);
+  assert.equal(over.overcap, true);
+  assert.equal(over.fit.linesOver, 5);
+  assert.equal(over.fit.charsOver, 0);
+  assert.equal(inspectGeneration(runDir, 1, 3500).overcap, true, "an omitted line cap is the default 15");
+  assert.equal(inspectGeneration(runDir, 1, 3500, 20).overcap, undefined);
+  assert.equal(inspectGeneration(runDir, 1, 3500, null).overcap, undefined);
+  assert.equal(inspectGeneration(runDir, 1, null, 15).overcap, true, "a null char cap leaves the line cap on");
+  assert.equal(inspectGeneration(runDir, 1, null, null).overcap, undefined);
+  for (const cap of [0, -1, 2.5, "15"]) {
+    const seen = inspectGeneration(runDir, 1, 3500, cap);
+    assert.equal(seen.kind, "fatal", String(cap));
+    assert.match(seen.message, /^cannot measure the torch: chain\.torch_max_lines must be null or a positive whole number/);
+  }
+  done(w);
 });
 
 test("with no torch or engram command on PATH, chain saves, lists and drops saved torches", () => {

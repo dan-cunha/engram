@@ -126,22 +126,29 @@ function fitCap(flags, json = false) {
   return posIntFlag("fit", "max", flags.max, json) ?? (prepareConfig(CWD)?.max_torch_chars ?? PREPARE_DEFAULTS.max_torch_chars);
 }
 
+function fitLineCap(flags, json = false) {
+  return posIntFlag("fit", "max-lines", flags["max-lines"], json) ?? (prepareConfig(CWD)?.max_torch_lines ?? PREPARE_DEFAULTS.max_torch_lines);
+}
+
 function fitOverError(cmd, f) {
-  return `${cmd}: ${f.n}/${f.cap} chars — OVER by ${f.over}; recompress, never truncate`;
+  const parts = [];
+  if (f.charsOver) parts.push(`${f.n}/${f.cap} chars — OVER by ${f.charsOver}`);
+  if (f.linesOver) parts.push(`${f.lines}/${f.lineCap} lines — OVER by ${f.linesOver}`);
+  return `${cmd}: ${parts.join("; ")}; recompress, never truncate`;
 }
 
 function cmdFit(flags, pos) {
   const json = flags.json === true;
   const body = (pos.join(" ") || readStdin()).trim();
   if (!body && !json) { console.error(`${PROG} fit: no torch body (pass text or pipe via stdin)`); process.exit(1); }
-  const f = torchFit(body, fitCap(flags, json));
+  const f = torchFit(body, fitCap(flags, json), fitLineCap(flags, json));
   if (json) {
     console.log(JSON.stringify({ ok: true, ...f }));
     if (f.over) process.exit(1);
     return;
   }
   if (f.over) { console.error(fitOverError("fit", f)); process.exit(1); }
-  console.log(`fit: ${f.n}/${f.cap} chars — ok`);
+  console.log(`fit: ${f.n}/${f.cap} chars · ${f.lines}/${f.lineCap} lines — ok`);
 }
 
 // The Bash call that runs `torch --pend` may sit in another repo (`cd x && torch ...`); the session's own transcript records where the session lives.
@@ -229,7 +236,7 @@ function cmdStash(flags, pos) {
       `if it did, re-run with --yes; otherwise emit the torch inline (${PROG}:prepare never stashes).`,
     ].join("\n"), json);
   }
-  const f = torchFit(body, fitCap(flags, json));
+  const f = torchFit(body, fitCap(flags, json), fitLineCap(flags, json));
   if (f.over) stashDie(fitOverError(`${PROG} stash`, f), json);
   const title = (typeof flags.title === "string" ? flags.title : "") || deriveTitle(body);
   const name = slugify(flags.name || title);

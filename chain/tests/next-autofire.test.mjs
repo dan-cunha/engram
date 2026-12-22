@@ -1308,9 +1308,9 @@ const stateOf = (s) => {
   return JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), "utf8"));
 };
 
-function transcript(s, tokens) {
+function transcript(s, tokens, cwd) {
   const path = join(s.base, "t.jsonl");
-  writeFileSync(path, JSON.stringify({ type: "assistant", message: { model: "m", usage: { input_tokens: tokens }, content: [] } }) + "\n");
+  writeFileSync(path, JSON.stringify({ type: "assistant", cwd, message: { model: "m", usage: { input_tokens: tokens }, content: [] } }) + "\n");
   return path;
 }
 
@@ -1572,6 +1572,17 @@ test("real run: a pending auto torch for the pane skips the hook", () => {
   });
   assert.equal(pend.status, 0, pend.stderr);
   assert.equal(hook(s, { last_assistant_message: PLAIN, transcript_path: transcript(s, 5000) }, pane), null);
+});
+
+test("real run: a pending auto torch is seen after the session left its start folder", () => {
+  const s = scaffold();
+  const pane = { WAVETERM_BLOCKID: "blk-left" };
+  const elsewhere = join(s.base, "elsewhere");
+  mkdirSync(join(elsewhere, ".git"), { recursive: true });
+  armHook(s, "auto torch", pane);
+  const pend = spawnSync(TORCH_BIN, ["--pend", "--auto"], { cwd: s.proj, input: "# t\n## Next\nSay hi.\n", encoding: "utf8", env: hookEnv(s, pane) });
+  assert.equal(pend.status, 0, pend.stderr);
+  assert.equal(hook(s, { cwd: elsewhere, last_assistant_message: PLAIN, transcript_path: transcript(s, 5000, s.proj) }, pane), null);
 });
 
 test("real run: malformed stdin allows the stop", () => {

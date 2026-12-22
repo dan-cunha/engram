@@ -8,6 +8,7 @@ import { projectKey } from "./project-key.mjs";
 import { sameRunKey, slugOfKey } from "./run-keys.mjs";
 
 const DEFAULT_CUT_THRESHOLD_TOKENS = 110000;
+export const DEFAULT_MAX_TORCH_LINES = 15;
 
 const TORCH_ROOT_MARKERS = [".engram", ".torch"];
 
@@ -26,9 +27,14 @@ export function torchMarkerRoot(cwd) {
 
 const torchProjectRoot = (cwd) => sharedProjectRoot(cwd, torchMarkerRoot(cwd));
 
-export const torchFit = (body, cap) => {
+export const nonBlankLines = (text) => text.split("\n").filter((l) => l.trim() !== "").length;
+
+export const torchFit = (body, cap, lineCap = DEFAULT_MAX_TORCH_LINES) => {
   const n = body.trim().length;
-  return { n, cap, over: Math.max(0, n - cap) };
+  const lines = nonBlankLines(body);
+  const charsOver = Math.max(0, n - cap);
+  const linesOver = lineCap == null ? 0 : Math.max(0, lines - lineCap);
+  return { n, cap, lines, lineCap, charsOver, linesOver, over: charsOver + linesOver };
 };
 
 function prepareLayer(torchFile, engramFile) {

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { lastContextTokensOfFile, tailOfFile } from "../lib/context-tokens.mjs";
 import { findPane, notifyPane, badgePane } from "../lib/terminal-wave.mjs";
 import { openTaskIds, runningTasksText, idsMeanOpen } from "../lib/open-tasks.mjs";
-import { peekPending } from "../lib/pane-pending.mjs";
+import { peekPendingAtStop } from "../lib/pane-pending.mjs";
 import { FRESH_STATE, statePath, readState, writeState, stateMatchesFile } from "../lib/autotorch-state.mjs";
 import { endArmedRun, autofireConfig } from "../lib/autotorch.mjs";
 import { isStopped } from "../lib/run-layout.mjs";
@@ -309,7 +309,7 @@ function main() {
       tasksOpen: reads.tasksOpen,
       openTaskIds: reads.openTaskIds,
       madeNoToolCalls: once(() => noToolCallsSinceBlockOfFile(input.transcript_path)),
-      pendingAuto: peekPending({ env, cwd })?.rec.auto === true,
+      pendingAuto: peekPendingAtStop({ env, cwd, transcriptPath: input.transcript_path })?.rec.auto === true,
       stopped: Boolean(old.armed && old.run && isStopped(old.run)),
     });
     const { verdict, state, end, endState, notice } = result;

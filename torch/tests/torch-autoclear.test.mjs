@@ -324,6 +324,30 @@ test("a Stop in a folder inside the pended project still fires", async () => {
   assert.equal(await waitFor(() => calls(s).length === 4), true, calls(s).join("|"));
 });
 
+test("a Stop after the session left its start folder matches the start folder, for the fire and the owed notice", async () => {
+  const s = scaffold({ screenText: TYPED });
+  const other = join(s.base, "other");
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const p = pend(s);
+  const input = { cwd: other, transcript_path: writeTranscript(s, { type: "user", cwd: s.proj }) };
+  runHook(s, p, { FAKE_WSH_NOTIFY_FAIL: "1" }, input);
+  assert.equal(await waitFor(() => existsSync(`${p}.owed`)), true, calls(s).join("|"));
+  await waitFor(() => !existsSync(`${p}.noticing`));
+  runHook(s, p, {}, input);
+  assert.equal(await waitFor(() => !existsSync(`${p}.owed`)), true, calls(s).join("|"));
+  assert.equal(notifyCount(s), 2);
+});
+
+test("a Stop from a session started in another project, now inside the pended one: nothing", () => {
+  const s = scaffold();
+  const other = join(s.base, "other");
+  mkdirSync(join(other, ".git"), { recursive: true });
+  const p = pend(s);
+  runHook(s, p, {}, { cwd: s.proj, transcript_path: writeTranscript(s, { type: "user", cwd: other }) });
+  assert.equal(existsSync(`${p}.fired`), false);
+  assert.deepEqual(calls(s), []);
+});
+
 test("fires once: a second Stop before the clear lands does nothing", async () => {
   const s = scaffold();
   const p = pend(s);

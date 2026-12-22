@@ -45,25 +45,60 @@ test("stash auto-titles from the goal line; rename retitles", () => {
 
 test("fit measures a torch against the cap", () => {
   const e = env();
-  assert.match(tc(e, ["fit", "a short torch"]), /13\/3500 chars — ok/);
-  assert.match(tc(e, ["fit"], "piped torch body"), /16\/3500 chars — ok/, "body via stdin");
+  assert.match(tc(e, ["fit", "a short torch"]), /13\/1800 chars · 1\/15 lines — ok/);
+  assert.match(tc(e, ["fit"], "piped torch body"), /16\/1800 chars · 1\/15 lines — ok/, "body via stdin");
 
-  const over = "x".repeat(3501);
+  const over = "x".repeat(1801);
   let threw = false, stderr = "";
   try { tc(e, ["fit"], over); }
   catch (err) { threw = true; stderr = String(err.stderr || ""); }
   assert.ok(threw, "over cap must exit non-zero");
-  assert.match(stderr, /3501\/3500 chars — OVER by 1; recompress, never truncate/);
+  assert.match(stderr, /1801\/1800 chars — OVER by 1; recompress, never truncate/);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+const lineBody = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n\n");
+
+test("fit counts non-blank lines: 12 passes, 20 exits 1 naming lines, --max-lines overrides, --json carries the line fields", () => {
+  const e = env();
+  assert.match(tc(e, ["fit"], lineBody(12)), /^fit: \d+\/1800 chars · 12\/15 lines — ok$/m);
+  let err;
+  try { tc(e, ["fit"], lineBody(20)); } catch (x) { err = x; }
+  assert.equal(err?.status, 1);
+  assert.match(String(err.stderr), /^fit: 20\/15 lines — OVER by 5; recompress, never truncate$/m);
+  assert.doesNotMatch(String(err.stderr), /chars — OVER/);
+  assert.match(tc(e, ["fit", "--max-lines", "20"], lineBody(20)), /20\/20 lines — ok/);
+  assert.throws(() => tc(e, ["fit", "--max-lines", "0"], "x"), /./);
+  try { tc(e, ["fit", "--json"], lineBody(20)); } catch (x) { err = x; }
+  assert.deepEqual(JSON.parse(String(err.stdout)), { ok: true, n: 168, cap: 1800, lines: 20, lineCap: 15, charsOver: 0, linesOver: 5, over: 5 });
+  const both = (() => { try { tc(e, ["fit", "--max", "5"], lineBody(20)); } catch (x) { return String(x.stderr); } })();
+  assert.match(both, /chars — OVER by \d+; 20\/15 lines — OVER by 5; recompress, never truncate/);
+  mkdirSync(join(e.proj, ".engram"), { recursive: true });
+  writeFileSync(join(e.proj, ".engram", "config.json"), JSON.stringify({ prepare: { max_torch_lines: 3 } }));
+  assert.match(tc(e, ["fit"], lineBody(3)), /3\/3 lines — ok/);
+  assert.throws(() => tc(e, ["fit"], lineBody(4)), /./);
+  rmSync(e.base, { recursive: true, force: true });
+});
+
+test("stash refuses a body over the line cap and writes nothing", () => {
+  const e = env();
+  let err;
+  try { tc(e, ["stash", "--yes", "--name", "tall"], lineBody(20)); } catch (x) { err = x; }
+  assert.equal(err?.status, 1);
+  assert.match(String(err.stderr), /torch stash: 20\/15 lines — OVER by 5/);
+  assert.ok(!existsSync(join(savedDir(e), "tall.md")), "no stash file written");
+  tc(e, ["stash", "--yes", "--name", "ok"], lineBody(15));
+  assert.ok(existsSync(join(savedDir(e), "ok.md")));
   rmSync(e.base, { recursive: true, force: true });
 });
 
 test("fit --max overrides the cap; project config can lower it", () => {
   const e = env();
   assert.throws(() => tc(e, ["fit", "--max", "5", "abcdefgh"]), /./);
-  assert.match(tc(e, ["fit", "--max", "50", "abcdefgh"]), /8\/50 chars — ok/);
+  assert.match(tc(e, ["fit", "--max", "50", "abcdefgh"]), /8\/50 chars · 1\/15 lines — ok/);
   mkdirSync(join(e.proj, ".engram"), { recursive: true });
   writeFileSync(join(e.proj, ".engram", "config.json"), JSON.stringify({ prepare: { max_torch_chars: 10 } }));
-  assert.match(tc(e, ["fit", "under"]), /5\/10 chars — ok/);
+  assert.match(tc(e, ["fit", "under"]), /5\/10 chars · 1\/15 lines — ok/);
   assert.throws(() => tc(e, ["fit", "well over ten chars"]), /./);
   rmSync(e.base, { recursive: true, force: true });
 });
@@ -71,10 +106,10 @@ test("fit --max overrides the cap; project config can lower it", () => {
 test("stash refuses an over-cap torch and writes nothing", () => {
   const e = env();
   let threw = false, stderr = "";
-  try { tc(e, ["stash", "--yes", "--name", "big"], "y".repeat(3600)); }
+  try { tc(e, ["stash", "--yes", "--name", "big"], "y".repeat(1900)); }
   catch (err) { threw = true; stderr = String(err.stderr || ""); }
   assert.ok(threw, "over-cap stash must exit non-zero");
-  assert.match(stderr, /torch stash: 3600\/3500 chars — OVER by 100/);
+  assert.match(stderr, /torch stash: 1900\/1800 chars — OVER by 100/);
   assert.ok(!existsSync(join(savedDir(e), "big.md")), "no stash file written");
   rmSync(e.base, { recursive: true, force: true });
 });

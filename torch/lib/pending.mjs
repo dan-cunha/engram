@@ -3,9 +3,9 @@
 import { writeFileSync, readFileSync, renameSync, rmSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { paneKey, pendingDir, pendingPath, peekPending, canonicalPath, recordInProject, PENDING_MAX_AGE_MS, CLAIMED_SUFFIX } from "./pane-pending.mjs";
+import { paneKey, pendingDir, pendingPath, peekPending, peekPendingAtStop, canonicalPath, recordInProject, PENDING_MAX_AGE_MS, CLAIMED_SUFFIX } from "./pane-pending.mjs";
 
-export { paneKey, pendingDir, pendingPath, peekPending, PENDING_MAX_AGE_MS };
+export { paneKey, pendingDir, pendingPath, peekPending, peekPendingAtStop, PENDING_MAX_AGE_MS };
 
 const STRAY_MIN_AGE_MS = 60 * 1000;
 
