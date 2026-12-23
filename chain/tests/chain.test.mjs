@@ -86,7 +86,7 @@ test("claude is launched with the exact flags, one deny-list entry per arg, and 
   const settings = JSON.parse(flag("--settings"));
   assert.equal(settings.worktree.bgIsolation, "none");
   assert.equal(settings.crossSessionInbound, "accept");
-  assert.deepEqual(settings.deniedMcpServers, [{ serverName: "claude.ai platform" }]);
+  assert.equal(settings.deniedMcpServers, undefined);
   assert.equal(flag("--name"), "chain-proj-run1-g2");
   assert.ok(!args.includes("--strict-mcp-config"));
   const bare = claudeArgs({ prompt: "/goal P", contract: "C", runDir: "/r/run1", n: 2, cut: 110000, name: "n", model: "opus", noMcp: true });

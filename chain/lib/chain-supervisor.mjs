@@ -260,8 +260,6 @@ export function claudeArgs({ prompt, contract, runDir, n, cut, name, model, effo
     },
     worktree: { bgIsolation: "none" },
     crossSessionInbound: "accept",
-    // The unauthenticated claude.ai connector shadows the signed-in platform plugin server in headless runs.
-    deniedMcpServers: [{ serverName: "claude.ai platform" }],
   };
   return [
     "-p", prompt,
